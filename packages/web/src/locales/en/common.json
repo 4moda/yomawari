@@ -490,7 +490,7 @@
     "access": "What access is used for",
     "location": "Your location: alerts about enemies nearby",
     "contacts": "Your contacts: telling friends from enemies",
-    "gameClient": "Your game client: setting destinations",
+    "gameClient": "Your game client: setting destinations and showing info windows",
     "structures": "Structures: showing Ansiblex jump bridges"
   },
   "guide": {

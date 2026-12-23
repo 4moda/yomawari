@@ -1,6 +1,7 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import ssoButton from "../../assets/eve-sso-login-black-large.png";
 import { Heading } from "../atoms/heading.component";
 import { HomeLink } from "../atoms/home-link.component";
 import { StepList } from "../atoms/step-list.component";
@@ -20,7 +21,6 @@ interface LoginPageProps {
 /** Shown in place of the map until someone is logged in: the login, and what comes after it. */
 export function LoginPage({ state, loginFailed, dataDeleted, loginLink }: LoginPageProps) {
   const { t } = useTranslation();
-  const assets = `${import.meta.env.BASE_URL}assets/`;
   const messages = (
     <>
       {loginFailed && (
@@ -44,7 +44,12 @@ export function LoginPage({ state, loginFailed, dataDeleted, loginLink }: LoginP
         {state.status === "ok" && state.value.loginAvailable ? (
           <section className={styles.card}>
             <div className={styles.title}>
-              <img src={`${assets}intel-deck.svg`} width={32} height={32} alt="" />
+              <img
+                src={`${import.meta.env.BASE_URL}assets/intel-deck.svg`}
+                width={32}
+                height={32}
+                alt=""
+              />
               <Heading as="h2" size="title">
                 {t("login.title")}
               </Heading>
@@ -52,12 +57,7 @@ export function LoginPage({ state, loginFailed, dataDeleted, loginLink }: LoginP
             {messages}
             {/* CCP asks for one of its own images (developers.eveonline.com, SSO). */}
             <a ref={loginLink} className={styles.sso} href={AUTH_LOGIN_PATH}>
-              <img
-                src={`${assets}eve-sso-login-black-large.png`}
-                width={270}
-                height={45}
-                alt={t("auth.logIn")}
-              />
+              <img src={ssoButton} width={270} height={45} alt={t("auth.logIn")} />
             </a>
             <div className={styles.next}>
               <Heading as="h3" size="group">

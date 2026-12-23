@@ -34,7 +34,7 @@ describe("LoginPage", () => {
       "3Set up intel reports",
       "Your location: alerts about enemies nearby",
       "Your contacts: telling friends from enemies",
-      "Your game client: setting destinations",
+      "Your game client: setting destinations and showing info windows",
       "Structures: showing Ansiblex jump bridges",
     ]);
     expect(screen.queryByRole("alert")).toBeNull();
