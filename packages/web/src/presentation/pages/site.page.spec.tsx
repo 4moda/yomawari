@@ -10,7 +10,6 @@ import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { LocationApi } from "../../application/location-api.port";
 import type { MapApi } from "../../application/map-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
-import type { ThreatApi } from "../../application/threat-api.port";
 import type { UniverseSource } from "../../application/universe-source.port";
 import { ActivityApiProvider } from "../providers/activity-api.provider";
 import { AlertsProvider } from "../providers/alerts.provider";
@@ -24,7 +23,6 @@ import { JumpBridgesApiProvider } from "../providers/jump-bridges-api.provider";
 import { LocationApiProvider } from "../providers/location-api.provider";
 import { MapApiProvider } from "../providers/map-api.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
-import { ThreatApiProvider } from "../providers/threat-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
 import { SitePage } from "./site.page";
 
@@ -66,10 +64,6 @@ const activity: ActivityApi = {
   systems: () => Promise.resolve({ kind: "ok", value: { systemActivities: [] } }),
 };
 
-const threat: ThreatApi = {
-  gangs: () =>
-    Promise.resolve({ kind: "ok", value: { gangs: [], observedAt: "2026-12-09T09:35:00.000Z" } }),
-};
 const noGame = {
   online: () => Promise.reject(new Error("not used")),
   setWaypoint: () => Promise.reject(new Error("not used")),
@@ -127,19 +121,17 @@ function show(authApi: AuthApi = auth) {
               <JumpBridgesApiProvider api={jumpBridges}>
                 <DiplomacyApiProvider api={diplomacy}>
                   <ActivityApiProvider api={activity}>
-                    <ThreatApiProvider api={threat}>
-                      <LocationApiProvider api={location}>
-                        <MapApiProvider api={api}>
-                          <UniverseSourceProvider source={universe}>
-                            <IntelApiProvider api={intel}>
-                              <IntelLogsProvider {...noLogs}>
-                                <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
-                              </IntelLogsProvider>
-                            </IntelApiProvider>
-                          </UniverseSourceProvider>
-                        </MapApiProvider>
-                      </LocationApiProvider>
-                    </ThreatApiProvider>
+                    <LocationApiProvider api={location}>
+                      <MapApiProvider api={api}>
+                        <UniverseSourceProvider source={universe}>
+                          <IntelApiProvider api={intel}>
+                            <IntelLogsProvider {...noLogs}>
+                              <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
+                            </IntelLogsProvider>
+                          </IntelApiProvider>
+                        </UniverseSourceProvider>
+                      </MapApiProvider>
+                    </LocationApiProvider>
                   </ActivityApiProvider>
                 </DiplomacyApiProvider>
               </JumpBridgesApiProvider>

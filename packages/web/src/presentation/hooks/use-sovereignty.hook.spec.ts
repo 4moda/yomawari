@@ -1,5 +1,5 @@
 import { createElement, type ReactNode, StrictMode } from "react";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { DiplomacyRelation, SovereigntyRelationsResponse } from "@yomawari/shared/diplomacy";
 import type { DiplomacyApi } from "../../application/diplomacy-api.port";
@@ -28,7 +28,7 @@ function render(api: DiplomacyApi, enabled: boolean, characterId: number | null,
 }
 
 describe("useSovereignty", () => {
-  it("stays idle and fetches nothing while disabled", () => {
+  it("is null and fetches nothing while disabled", () => {
     const api = {
       holder: vi.fn<DiplomacyApi["holder"]>(),
       sovereignty: vi.fn<DiplomacyApi["sovereignty"]>(),
@@ -36,8 +36,7 @@ describe("useSovereignty", () => {
 
     const { result } = render(api, false, 91000001);
 
-    expect(result.current.status).toBe("idle");
-    expect(result.current.relations.size).toBe(0);
+    expect(result.current).toBeNull();
     expect(api.sovereignty).not.toHaveBeenCalled();
   });
 
@@ -54,13 +53,11 @@ describe("useSovereignty", () => {
 
     const { result } = render(api, true, null);
 
-    expect(result.current.status).toBe("loading");
-    expect(result.current.relations.size).toBe(0);
+    expect(result.current).toBeNull();
     await waitFor(() => {
-      expect(result.current.status).toBe("ok");
+      expect(result.current).not.toBeNull();
     });
     expect(result.current).toEqual({
-      status: "ok",
       personalized: false,
       relations: new Map([[30004759, "neutral"]]),
     });
@@ -73,15 +70,14 @@ describe("useSovereignty", () => {
     ],
     ["an error answer", () => Promise.resolve({ kind: "error", code: "internal" } as const)],
     ["a rejection", () => Promise.reject(new Error("offline"))],
-  ])("reports failed with an empty map after %s", async (_name, sovereignty) => {
+  ])("stays null after %s", async (_name, sovereignty) => {
     const spy = vi.fn(sovereignty);
     const holder = vi.fn<DiplomacyApi["holder"]>();
     const { result } = render({ sovereignty: spy, holder }, true, 91000001);
 
-    await waitFor(() => {
-      expect(result.current.status).toBe("failed");
-    });
-    expect(result.current.relations.size).toBe(0);
+    await act(async () => {});
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(result.current).toBeNull();
   });
 
   it("re-fetches when the character changes and drops the old relations immediately", async () => {
@@ -100,21 +96,20 @@ describe("useSovereignty", () => {
     };
     const { result, rerender } = render(api, true, 91000001);
     await waitFor(() => {
-      expect(result.current.status).toBe("ok");
+      expect(result.current).not.toBeNull();
     });
-    expect(result.current.relations.get(30004759)).toBe("friendly");
+    expect(result.current?.relations.get(30004759)).toBe("friendly");
 
     // Logging out changes characterId to null: drop friendly immediately and load neutral.
     rerender({ on: true, id: null });
-    expect(result.current.status).toBe("loading");
-    expect(result.current.relations.size).toBe(0);
+    expect(result.current).toBeNull();
     await waitFor(() => {
-      expect(result.current.status).toBe("ok");
+      expect(result.current).not.toBeNull();
     });
-    expect(result.current.relations.get(30004759)).toBe("neutral");
+    expect(result.current?.relations.get(30004759)).toBe("neutral");
   });
 
-  it("returns idle when disabled after loading", async () => {
+  it("is null when disabled after loading", async () => {
     const api = {
       holder: vi.fn<DiplomacyApi["holder"]>(),
       sovereignty: vi.fn(() =>
@@ -126,12 +121,11 @@ describe("useSovereignty", () => {
     };
     const { result, rerender } = render(api, true, 91000001);
     await waitFor(() => {
-      expect(result.current.status).toBe("ok");
+      expect(result.current).not.toBeNull();
     });
 
     rerender({ on: false, id: 91000001 });
-    expect(result.current.status).toBe("idle");
-    expect(result.current.relations.size).toBe(0);
+    expect(result.current).toBeNull();
   });
 
   it("drops an answer that arrives after the character changed", async () => {
@@ -156,12 +150,12 @@ describe("useSovereignty", () => {
 
     rerender({ on: true, id: 91000002 });
     await waitFor(() => {
-      expect(result.current.status).toBe("ok");
+      expect(result.current).not.toBeNull();
     });
     late({ kind: "ok", value: response(true, [30004759, "friendly"]) });
     await Promise.resolve();
 
-    expect(result.current.relations.get(30004759)).toBe("hostile");
+    expect(result.current?.relations.get(30004759)).toBe("hostile");
   });
 
   it("works under StrictMode, which runs the effect twice", async () => {
@@ -178,8 +172,8 @@ describe("useSovereignty", () => {
     const { result } = render(api, true, 91000001, true);
 
     await waitFor(() => {
-      expect(result.current.status).toBe("ok");
+      expect(result.current).not.toBeNull();
     });
-    expect(result.current.relations.get(30004759)).toBe("friendly");
+    expect(result.current?.relations.get(30004759)).toBe("friendly");
   });
 });

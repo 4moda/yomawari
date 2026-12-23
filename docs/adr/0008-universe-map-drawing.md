@@ -1,6 +1,6 @@
 # 0008 全体の地図の描き方
 
-- 状態: 決定（2026-12-07）、10f-1・10f-1b・10f-2・10f-4・11c-2・12d・13b・15b・21b・21c とイシュー #133 で更新（2026-12-14）
+- 状態: 決定（2026-12-07）、10f-1・10f-1b・10f-2・10f-4・11c-2・12d・13b・15b・21b・21c とイシュー #133 で更新（2026-12-14）。色の切り替えを廃止（2026-12-23）
 
 ## 決定
 
@@ -11,7 +11,7 @@
   - 色はテーマの `var(--color-sec-*)` と `var(--color-text-muted)`。
   - path の文字列は web の domain の純粋な関数（`universe-paths.service.ts`）で作る。
   - 利用者が登録した Ansiblex のジャンプブリッジ（11c-2）は、ゲートと同じ線の層に、ゲートの直後の別の `<path>` として描く。破線（`stroke-dasharray`）、`vector-effect: non-scaling-stroke`、色は `var(--color-accent)`。ゲートの直線に重ならないよう 2 次ベジェ曲線（`M x y Q cx cy x y`）にする（#409）。端が地図にない組（J-space）は除き、1つもなければ `<path>` を出さない。ログインしている時だけ `GET /api/jump-bridges` から読み、読めない間や失敗した時は描かないだけで、地図は止めない。ズームの間に React が描き直さないのは同じ。
-  - 星系の点の色モード切り替え（12d・13b・15b）は、地図の左上に重ねた `Security` / `Sovereignty` / `Activity` / `Threats` の切り替えボタン（`MapModeSwitch`、右上のズームボタンと対になる不透明な背景）で行う。`Security`（既定）はセキュリティ帯の `<path>` 3つ、`Sovereignty` は主権のスタンディング関係ごとの `<path>` 4つ（下に `unheld`、上に `neutral`・`friendly`・`hostile`。`sovereigntyDotPaths`）、`Activity` は直近の活動度ごとの `<path>` 4つ（下に `quiet`、上に `busy`・`hot`・`flashpoint`。`activityDotPaths`）、`Threats` は全星系を低不透明度の `var(--color-text-muted)` 1つの `<path>`（`allDotsPath`）に落とし、点の上・選択の輪と名前の下の情報層に、活動中のギャングの最後の目撃星系（k-space のみ）へ危険色の輪（`var(--color-danger)`、`--map-zoom` と `--map-unit` で画面ピクセルを保ち、不透明度をギャングの確からしさ `confidence` で薄くする）を描く。色はテーマ変数のみ使い、`Sovereignty` は `var(--color-ok)`・`var(--color-danger)`・`var(--color-warning)`・低不透明度の `var(--color-text-muted)`、`Activity` は `var(--color-danger)`（flashpoint: `shipKills + podKills + recentKills >= 5`）・`var(--color-warning)`（hot: `>= 1`）・`var(--color-accent)`（busy: `shipJumps >= 10 || npcKills >= 20`）・低不透明度の `var(--color-text-muted)`（quiet）。`GET /api/diplomacy/sovereignty`・`GET /api/activity/systems`・`GET /api/threats/gangs` は対応するモードを選んだ時だけ読み込み（`Sovereignty` はログイン状態が変わったら読み直す）、読み込み中や失敗しても地図は止めず切り替えの下に控えめな状態表示を出す。ズームやドラッグの間に React が描き直さないのは同じ。
+  - 星系の点の色は、いつもセキュリティ帯（high・low・null の `<path>` 3つ）で決める。`Sovereignty` / `Activity` / `Threats` への切り替え（12d・13b・15b）は、利用者の指定で廃止した（2026-12-23）。持ち主と活動は、選んだ星系の欄で見る。
 - 層は下から、ゲートの線、星系の点、これから足す情報（主権、キル、インテル、ルート）、名前。上の2つは React の SVG で、印や文字の大きさを `--map-zoom` で戻す（10d と同じ）。
 - 地図の報告の印（22b）は、星系の点と名前の間の情報層（名前は読めるまま）。大きさは輪と同じく画面のピクセル。
   - 敵を見た星系は赤い輪と、その周りを回る艦の印（1人に1つ、6人からは人数の印1つ）、右に「<人数> pilots · <経過>」（出すのは報告された事実だけで、艦種から推し量る能力は出さない）。敵の損失は、左に灰色の ✕ と失った艦の印（回らない）。艦の印はゲームの概要の印（ブラケット）の画像（`ShipClassShape` 1か所。[出どころと権利](../../packages/web/src/assets/ship-brackets/README.md)）。画像は輝度のマスクとして使い、色は敵や損失の色にする。分からない船は自前の中空の四角。

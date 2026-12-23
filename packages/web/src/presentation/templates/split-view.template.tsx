@@ -6,7 +6,7 @@ import styles from "./split-view.module.scss";
 /** The information panel's width before the user changes it (and after a double click), in px. */
 const PANEL_WIDTH = 420;
 const PANEL_MIN_WIDTH = 300;
-/** The map keeps room for its colour mode switch beside the zoom buttons. */
+/** The map stays wide enough to read beside the panel. */
 const MAIN_MIN_WIDTH = 420;
 /** Smallest heights when stacked, in a narrow window. */
 const MAIN_MIN_HEIGHT = 240;

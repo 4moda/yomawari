@@ -6,8 +6,6 @@ import { ALERT_JUMPS_DEFAULT, REPORT_MINUTES_DEFAULT } from "@yomawari/shared/se
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { jumpDistances } from "../../domain/jump-distance.service";
 import { DismissibleNotice } from "../atoms/dismissible-notice.component";
-import type { MapColorMode } from "../atoms/map-mode-switch.component";
-import { useActivity } from "../hooks/use-activity.hook";
 import { useAlertsStopped } from "../hooks/use-alerts-stopped.hook";
 import { useApiResult } from "../hooks/use-api-result.hook";
 import { activeSession, type Auth } from "../hooks/use-auth.hook";
@@ -18,7 +16,6 @@ import { useFollowPlayer } from "../hooks/use-follow-player.hook";
 import { useGameClient } from "../hooks/use-game-client.hook";
 import { useIntelReports } from "../hooks/use-intel-reports.hook";
 import { useMapReports } from "../hooks/use-map-reports.hook";
-import { useGangs } from "../hooks/use-gangs.hook";
 import { useOwnWindow } from "../hooks/use-own-window.hook";
 import { useJumpBridges } from "../hooks/use-jump-bridges.hook";
 import { useKillReports } from "../hooks/use-kill-reports.hook";
@@ -84,8 +81,6 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   const [picked, setPicked] = useState<number | null>(null);
   // A search pick centres the map on the system (a new object each time, so the same one again too).
   const [found, setFound] = useState<{ id: number } | null>(null);
-  // How system dots on the universe map are coloured: security band by default, or sovereignty.
-  const [colorMode, setColorMode] = useState<MapColorMode>("security");
 
   // The server trims and collapses spaces too; doing it here keeps one request per search.
   // A search needs no retry counter: changing the text changes the key, and going back loads again.
@@ -184,21 +179,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
       : undefined;
   // The system menu's commands to the character's game, and what came of them.
   const game = useGameClient(character);
-  // Sovereignty standing relations: loaded for the sovereignty mode and the dock, refreshed when
-  // login changes.
-  const sovereignty = useSovereignty(colorMode === "sovereignty" || dockOpen, characterId);
-  // Per-system activity statistics: loaded only in activity mode.
-  const activity = useActivity(colorMode === "activity");
-  // Active gangs: loaded ONLY in threats mode so default Security mode makes zero threat requests.
-  const gangs = useGangs(colorMode === "threats", characterId);
-  const modeStatus =
-    colorMode === "sovereignty"
-      ? sovereignty.status
-      : colorMode === "activity"
-        ? activity.status
-        : colorMode === "threats"
-          ? gangs.status
-          : "idle";
+  // Who holds which system, for the dock: loaded while it is open, again when the login changes.
+  const sovereignty = useSovereignty(dockOpen, characterId);
   const systemsById = useMemo(
     () =>
       universe.status === "ok"
@@ -244,12 +226,9 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     };
   }, [universe, dockSystemId]);
   // Who holds the selected system, as far as known: nothing when unheld or not loaded.
-  const relation =
-    sovereignty.status === "ok" && dockSystemId !== null
-      ? sovereignty.relations.get(dockSystemId)
-      : undefined;
+  const relation = dockSystemId !== null ? sovereignty?.relations.get(dockSystemId) : undefined;
   const held =
-    sovereignty.status === "ok" && relation !== undefined
+    sovereignty !== null && relation !== undefined
       ? sovereignty.personalized
         ? relation
         : "claimed"
@@ -416,12 +395,6 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
               now={now}
               reportsComplete={complete}
               contactsMissing={contactsMissing}
-              colorMode={colorMode}
-              onColorModeChange={setColorMode}
-              sovereigntyRelations={sovereignty.relations}
-              activityBySystemId={activity.bySystemId}
-              gangs={gangs.gangs}
-              modeStatus={modeStatus}
               selected={selected}
               centreOn={found}
               // The keyboard path to a system on the map.

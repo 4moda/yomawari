@@ -17,7 +17,6 @@
     "./map": "./src/contracts/map.ts",
     "./settings": "./src/contracts/settings.ts",
     "./terms": "./src/contracts/terms.ts",
-    "./threat": "./src/contracts/threat.ts",
     "./universe": "./src/contracts/universe.ts",
     "./domain/*.entity": "./src/domain/*.entity.ts",
     "./domain/*.event": "./src/domain/*.event.ts",
