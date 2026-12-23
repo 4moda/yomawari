@@ -32,7 +32,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
     corporationId: 98000001,
     allianceId,
     shipTypeId,
-    shipGroupId: shipTypeId === 670 ? 29 : 1,
+    shipGroupId: shipTypeId === 670 ? 29 : 25,
   });
   const kill = (
     id: number,
@@ -146,7 +146,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
     "href",
     "https://evemaps.dotlan.net/system/Jita",
   );
-  // One line per kill, as high as its pictures.
+  // One line per kill, about as high as its pictures.
   const rows = selected.getByRole("listitem");
   await expect(rows).toHaveCount(4);
   await expect(rows.nth(1)).toContainText("1.8B");
@@ -262,7 +262,14 @@ test("the dock below the map sums up the selected system and lists its kills (se
   await expect(ticker).toBeVisible();
   expect(await ticker.evaluate((tag) => tag.scrollWidth <= tag.clientWidth)).toBe(true);
   await expect(selected.getByRole("link", { name: /^Killmails of Pilot Alpha/ })).toBeVisible();
-  await oneLine();
+  // The attackers have a line of their own, below the kill.
+  const attackersBelow = await rows
+    .nth(1)
+    .getByRole("button", { name: /^Attackers/ })
+    .boundingBox();
+  const shipAbove = await rows.nth(1).getByRole("link", { name: /Tayra/ }).boundingBox();
+  if (attackersBelow === null || shipAbove === null) throw new Error("a kill is not drawn");
+  expect(attackersBelow.y).toBeGreaterThanOrEqual(shipAbove.y + shipAbove.height);
   expect(await fits()).toBe(true);
   await expect(page).toHaveScreenshot("system-dock-phone.png", { fullPage: true });
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -276,7 +283,7 @@ test("the dock below the map sums up the selected system and lists its kills (se
   const wideRow = rows.nth(1);
   const wideTag = wideRow.getByRole("link", { name: /Example Corporation/ });
   await expect(wideTag).toHaveText("[WWWWW]");
-  const attackerImage = wideRow.getByRole("img", { name: /Rifter/ });
+  const value = wideRow.getByText("1.8B");
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     const textRight = await wideTag.evaluate((tag) => {
@@ -284,9 +291,9 @@ test("the dock below the map sums up the selected system and lists its kills (se
       text.selectNodeContents(tag);
       return text.getBoundingClientRect().right;
     });
-    const image = await attackerImage.boundingBox();
-    if (image === null) throw new Error("The attacker image is not drawn");
-    expect(textRight).toBeLessThanOrEqual(image.x);
+    const next = await value.boundingBox();
+    if (next === null) throw new Error("The value is not drawn");
+    expect(textRight).toBeLessThanOrEqual(next.x);
     expect(await wideTag.evaluate((tag) => tag.scrollWidth <= tag.clientWidth)).toBe(true);
   }
   await page.setViewportSize({ width: 1280, height: 720 });

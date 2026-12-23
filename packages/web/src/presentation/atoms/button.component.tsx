@@ -2,8 +2,11 @@ import type { ComponentPropsWithRef } from "react";
 import styles from "./button.module.scss";
 
 interface Look {
-  /** `primary`: the main action, one per view. `danger`: deletes something. */
-  readonly variant?: "normal" | "primary" | "danger";
+  /**
+   * `primary`: the main action, one per view. `danger`: deletes something. `quiet`: text in a list
+   * that opens something; the edge shows when pointed at or open.
+   */
+  readonly variant?: "normal" | "primary" | "danger" | "quiet";
 }
 
 type ButtonProps = Omit<ComponentPropsWithRef<"button">, "className"> & Look;

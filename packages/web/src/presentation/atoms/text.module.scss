@@ -2,8 +2,8 @@
   margin: 0;
 }
 
-// Without weight, so that the look of a link of its own (LinkButton) wins.
-:where(.text a) {
+// Not a link with a look of its own (LinkButton, ZkillLink).
+:where(.text a:not([class])) {
   color: var(--color-accent);
 }
 

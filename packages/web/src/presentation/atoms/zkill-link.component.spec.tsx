@@ -35,4 +35,14 @@ describe("ZkillLink", () => {
     expect(container.textContent).toBe("Someone");
     expect(screen.queryByRole("link")).toBeNull();
   });
+
+  it("can look like a link at once", () => {
+    show(
+      <ZkillLink kind="ship" id={587} name="Rifter" prominent>
+        Rifter
+      </ZkillLink>,
+    );
+
+    expect(screen.getByRole("link").className).toContain("prominent");
+  });
 });

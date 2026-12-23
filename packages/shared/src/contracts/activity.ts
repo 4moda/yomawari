@@ -40,33 +40,14 @@ export interface PodLossDto {
   readonly totalValue: number;
 }
 
-/** One killmail of a system. A name is null when there is none (NPC, structure) or it is unknown. */
-export interface SystemKillDto {
-  /** zKillboard shows it at `https://zkillboard.com/kill/<killmailId>/`. */
-  readonly killmailId: number;
-  /** UTC ISO 8601. */
-  readonly occurredAt: string;
-  /** An id is null where there is no one, as is its name. */
-  readonly victimShipTypeId: number | null;
-  readonly victimShipName: string | null;
-  readonly victimCharacterId: number | null;
-  readonly victimName: string | null;
-  readonly victimCorporationId: number | null;
-  readonly victimCorporationName: string | null;
-  readonly victimAllianceId: number | null;
-  readonly victimAllianceName: string | null;
-  /** Their alliance's ticker, else the corporation's; null while not known. */
-  readonly victimTicker: string | null;
-  readonly victimStanding: VictimStandingDto;
-  /** The ship of the final blow, else of the first attacker listed. */
-  readonly attackerShipTypeId: number | null;
-  readonly attackerShipName: string | null;
-  /** Those of the pod's killmail too. */
-  readonly attackerCount: number;
+/** The most attackers listed for one kill of a system; the counts are over all of them. */
+export const SYSTEM_KILL_ATTACKERS_MAX = 8;
+
+/** One killmail of a system: the record that reports use, and what it was worth. */
+export type SystemKillDto = KillRecordDto & {
   /** zKillboard's estimate of the loss, in ISK. */
   readonly totalValue: number;
-  readonly pod: PodLossDto | null;
-}
+};
 
 /** One system's recent killmails, from the latest file and the system's history. */
 export interface SystemKillsResponse {
@@ -133,7 +114,7 @@ export interface KillRecordDto {
     readonly ships: readonly RecentShipDto[];
     /** How many of `playerCount` are the viewer or their friends. */
     readonly friendlyCount: number;
-    /** At most `RECENT_KILL_ATTACKERS_MAX`, those who are not friends first. */
+    /** A bounded list (`RECENT_KILL_ATTACKERS_MAX`, `SYSTEM_KILL_ATTACKERS_MAX`), those who are not friends first. */
     readonly pilots: readonly (KillCombatantDto & { readonly friendly: boolean })[];
   };
 }

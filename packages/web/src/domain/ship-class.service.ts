@@ -67,3 +67,21 @@ export function shipClass(shipGroupId: number | null, shipTypeId: number | null)
   const ofGroup = shipGroupId === null ? undefined : CLASSES.get(shipGroupId);
   return ofType ?? ofGroup ?? "unknown";
 }
+
+/** How many people flew each class, most first. */
+export function countByClass(
+  ships: readonly {
+    readonly shipGroupId: number | null;
+    readonly shipTypeId: number | null;
+    readonly count: number;
+  }[],
+): { readonly shipClass: ShipClass; readonly count: number }[] {
+  const counts = new Map<ShipClass, number>();
+  for (const { shipGroupId, shipTypeId, count } of ships) {
+    const of = shipClass(shipGroupId, shipTypeId);
+    counts.set(of, (counts.get(of) ?? 0) + count);
+  }
+  return [...counts]
+    .map(([shipClass, count]) => ({ shipClass, count }))
+    .sort((a, b) => b.count - a.count);
+}

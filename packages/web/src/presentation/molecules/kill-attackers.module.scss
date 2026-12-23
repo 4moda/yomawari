@@ -1,0 +1,85 @@
+.attackers {
+  display: grid;
+}
+
+// As high as the buttons in the other rows, and in line with their text.
+.npcs {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 0 calc(var(--space-2) + 1px);
+}
+
+.summary {
+  display: flex;
+  flex: 1;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.class {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+}
+
+// Where the list has no column headings, the button says itself what it is about.
+.caption {
+  display: none;
+
+  @container (width < 44rem) {
+    display: inline;
+  }
+}
+
+// Above the button that opened it, or below it where there is no room, moved sideways to stay in
+// the window. The button is the popover's anchor without being named.
+.card {
+  position-area: top;
+  position-try-fallbacks: flip-block;
+  box-sizing: border-box;
+  width: 22rem;
+  max-width: calc(100vw - 2 * var(--space-2));
+
+  // One side of the button always has this much room.
+  max-height: calc(50dvh - var(--space-6));
+  margin: var(--space-1) var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--color-control);
+  border-radius: var(--radius-large);
+  overflow: auto;
+  background-color: var(--color-surface);
+}
+
+.pinned {
+  border-color: var(--color-accent);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control-height);
+}
+
+.rows {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.ship {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

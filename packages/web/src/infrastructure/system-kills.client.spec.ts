@@ -133,7 +133,7 @@ describe("loadSystemKills", () => {
     const result = await loadSystemKills(fetchFn, 30000142);
     expect(result).toMatchObject({
       kind: "ok",
-      value: { personalized: true, kills: [{ totalValue: 5, victimStanding: "terrible" }] },
+      value: { personalized: true, kills: [{ totalValue: 5, victim: { standing: "terrible" } }] },
     });
   });
 });
@@ -230,13 +230,17 @@ describe("shared live system kills", () => {
     const result = await project(snapshot([pod]), viewer)(1);
     expect(result).toMatchObject({
       kind: "ok",
-      value: { kills: [{ killmailId: 1, victimStanding: "friendly", pod: { killmailId: 2 } }] },
+      value: {
+        kills: [{ killmailId: 1, victim: { standing: "friendly" }, pod: { killmailId: 2 } }],
+      },
     });
     await project(snapshot([{ ...ship, sequence: 20, totalValue: 500 }, pod]), viewer)(1);
     const older = await project(snapshot([ship]), { ...viewer, characterId: 200 })(1);
     expect(older).toMatchObject({
       kind: "ok",
-      value: { kills: [{ totalValue: 500, victimStanding: "neutral", pod: { killmailId: 2 } }] },
+      value: {
+        kills: [{ totalValue: 500, victim: { standing: "neutral" }, pod: { killmailId: 2 } }],
+      },
     });
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
