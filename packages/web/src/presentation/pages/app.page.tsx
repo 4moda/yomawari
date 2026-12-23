@@ -1,4 +1,5 @@
 import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
+import { TriangleAlert } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -296,8 +297,13 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
           <div className={styles.end}>
             {/* Only what the pilot has to act on. An ended login has a notice of its own. */}
             {characterId !== null && player.status === "scopeMissing" && (
-              <LinkButton variant="warning" href={AUTH_LOGIN_PATH}>
-                {t("location.scopeMissing")}
+              <LinkButton
+                variant="warning"
+                href={AUTH_LOGIN_PATH}
+                title={t("location.scopeMissing")}
+              >
+                <TriangleAlert size={16} aria-hidden="true" />
+                {t("location.scopeMissingShort")}
               </LinkButton>
             )}
             {characterId !== null && player.status !== "sessionEnded" && (

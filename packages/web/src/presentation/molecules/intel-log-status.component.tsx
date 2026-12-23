@@ -1,13 +1,15 @@
+import { TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "../atoms/button.component";
+import { Button, LinkButton } from "../atoms/button.component";
 import { Text } from "../atoms/text.component";
+import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useIntelLogs } from "../providers/intel-logs.provider";
 import styles from "./intel-log-status.module.scss";
 
 /**
- * How reading the intel logs goes, without any message text: the button to allow reading again,
- * what went wrong, and, only if `detailed`, what is watched and sent. Nothing while no folder is
- * chosen.
+ * How reading the intel logs goes, without any message text. In the header only a short warning
+ * while something is wrong; `detailed` (in the settings) says what, and what is watched and sent.
+ * Nothing while no folder is chosen.
  */
 export function IntelLogStatus({
   detailed = false,
@@ -20,40 +22,57 @@ export function IntelLogStatus({
   const { folder, needsPermission, report, allowReading } = useIntelLogs();
 
   if (folder === null) return null;
-  if (needsPermission || permissionRequired) {
-    return (
-      <div className={styles.status}>
+  const resume = needsPermission || permissionRequired;
+  const problem = report?.problem ?? null;
+  if (!detailed) {
+    if (resume) {
+      return (
         <Button
-          // The header has no main action of its own.
-          variant={detailed ? "primary" : "normal"}
-          title={detailed ? undefined : t("intelLogs.resumeHint")}
+          variant="warning"
+          title={`${t("intelLogs.resume")}. ${t("intelLogs.resumeHint")}`}
           onClick={() => void allowReading()}
         >
+          <TriangleAlert size={16} aria-hidden="true" />
+          {t("intelLogs.resumeShort")}
+        </Button>
+      );
+    }
+    if (problem === null) return null;
+    return (
+      <span role="status">
+        <LinkButton
+          variant="warning"
+          href={PAGE_HASH.settings}
+          title={t(`intelLogs.problem.${problem}`)}
+        >
+          <TriangleAlert size={16} aria-hidden="true" />
+          {t("intelLogs.problemShort")}
+        </LinkButton>
+      </span>
+    );
+  }
+  if (resume) {
+    return (
+      <div className={styles.status}>
+        <Button variant="primary" onClick={() => void allowReading()}>
           {t("intelLogs.resume")}
         </Button>
-        {detailed && (
-          <Text as="span" tone="muted">
-            {t("intelLogs.resumeHint")}
-          </Text>
-        )}
+        <Text as="span" tone="muted">
+          {t("intelLogs.resumeHint")}
+        </Text>
       </div>
     );
   }
   if (report === null) return null;
-  const { watching, sent, problem } = report;
-  if (!detailed && problem === null) return null;
+  const { watching, sent } = report;
   return (
     <div className={styles.status}>
-      {detailed && (
-        <>
-          <Text as="span">
-            {watching.length === 0
-              ? t("intelLogs.watchingNone")
-              : t("intelLogs.watching", { channels: watching.join(", ") })}
-          </Text>
-          <Text as="span">{t("intelLogs.sent", { count: sent })}</Text>
-        </>
-      )}
+      <Text as="span">
+        {watching.length === 0
+          ? t("intelLogs.watchingNone")
+          : t("intelLogs.watching", { channels: watching.join(", ") })}
+      </Text>
+      <Text as="span">{t("intelLogs.sent", { count: sent })}</Text>
       {problem !== null && (
         <Text as="span" role="status" tone="danger">
           {t(`intelLogs.problem.${problem}`)}
