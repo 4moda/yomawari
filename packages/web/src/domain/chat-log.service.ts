@@ -4,7 +4,7 @@
 export interface LogFileName {
   /** The name's first part: the channel, as far as a file name can spell it. */
   readonly prefix: string;
-  /** When the game session's file was made (UTC). */
+  /** When the game session's file was made (UTC); NaN for an impossible date. */
   readonly startedAt: number;
   readonly characterId: number;
 }
@@ -19,6 +19,7 @@ export interface ChatLine {
 const FILE_NAME = /^(.+)_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_(\d+)\.txt$/;
 // The game often writes a byte order mark (U+FEFF) in front of each line, not only of the file.
 const CHAT_LINE = /^\uFEFF*\[ (\d{4})\.(\d{2})\.(\d{2}) (\d{2}:\d{2}:\d{2}) \] (.+?) > (.*)$/;
+const CHAT_ROW_START = /^\uFEFF*\[ \d{4}\.\d{2}\.\d{2} /;
 // The end of the line is required: a header still being written would give half a name.
 const CHANNEL_NAME = /Channel Name:[ \t]*([^\r\n]*[^\s])[ \t]*\r?\n/;
 // Local has this ID in every client language; its name differs.
@@ -31,9 +32,8 @@ export function parseLogFileName(name: string): LogFileName | null {
   const match = FILE_NAME.exec(name);
   if (match === null) return null;
   const [, prefix = "", year, month, day, hour, minute, second, characterId] = match;
-  const startedAt = Date.parse(
-    `${String(year)}-${String(month)}-${String(day)}T${String(hour)}:${String(minute)}:${String(second)}Z`,
-  );
+  const started = `${String(year)}-${String(month)}-${String(day)}T${String(hour)}:${String(minute)}:${String(second)}Z`;
+  const startedAt = validUtc(started) ? Date.parse(started) : NaN;
   return { prefix, startedAt, characterId: Number(characterId) };
 }
 
@@ -74,84 +74,92 @@ export interface LocalMove {
   readonly system: string;
 }
 
-/** A candidate is supplied by the caller; this service never opens files. */
-export interface LocalLogCandidate {
-  readonly name: string;
-  /** A decoded leading prefix, at most 4096 characters, ending on a complete line. */
-  readonly headerPrefix: string;
-}
-
 function validUtc(timestamp: string): boolean {
   const time = Date.parse(timestamp);
   return Number.isFinite(time) && new Date(time).toISOString() === timestamp.replace("Z", ".000Z");
 }
 
-/** Select the newest matching Local file, with its name as a deterministic tie-breaker. */
-export function selectLocalLog(
-  candidates: readonly LocalLogCandidate[],
-  characterId: number,
-): string | null {
-  if (!Number.isSafeInteger(characterId) || characterId <= 0) return null;
-  const matches = candidates.flatMap((candidate) => {
-    const file = parseLogFileName(candidate.name);
-    if (
-      file === null ||
-      !isLocalChannel(file.prefix) ||
-      !Number.isSafeInteger(file.characterId) ||
-      file.characterId !== characterId ||
-      !Number.isFinite(file.startedAt)
-    )
-      return [];
-    const date = candidate.name.match(/_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})_\d+\.txt$/);
-    if (
-      date === null ||
-      !validUtc(
-        `${String(date[1])}-${String(date[2])}-${String(date[3])}T${String(date[4])}:${String(date[5])}:${String(date[6])}Z`,
-      )
-    )
-      return [];
-    // Only complete leading lines can establish identity; chat content is never metadata.
-    const prefix = candidate.headerPrefix.slice(0, 4096);
-    const rows = prefix.split("\n");
-    const partial = rows.pop() ?? "";
-    // Do not accept a header whose last metadata line may still be written.
-    if (partial !== "" && !rows.some((row) => /^\uFEFF*\[ \d{4}\.\d{2}\.\d{2} /.test(row)))
-      return [];
-    const header: string[] = [];
-    for (const row of rows) {
-      if (/^\uFEFF*\[ \d{4}\.\d{2}\.\d{2} /.test(row)) break;
-      header.push(row.replace(/\r$/, ""));
-    }
-    const ids = header.filter((row) => /^\uFEFF*[ \t]*Channel ID:/.test(row));
-    const names = header.filter((row) => /^\uFEFF*[ \t]*Channel Name:/.test(row));
-    if (
-      ids.length !== 1 ||
-      names.length !== 1 ||
-      !/^\uFEFF*[ \t]*Channel ID:[ \t]*local[ \t]*$/.test(ids[0] ?? "") ||
-      !/^\uFEFF*[ \t]*Channel Name:[ \t]*\S(?:.*\S)?[ \t]*$/.test(names[0] ?? "")
-    )
-      return [];
-    return [{ candidate, startedAt: file.startedAt }];
-  });
-  matches.sort(
-    (a, b) =>
-      b.startedAt - a.startedAt ||
-      (a.candidate.name < b.candidate.name ? -1 : a.candidate.name > b.candidate.name ? 1 : 0),
-  );
-  return matches[0]?.candidate.name ?? null;
+/**
+ * Whether a log is Local, by its header alone: the file name and the channel name depend on the
+ * client's language. "incomplete" while the game may still be writing the header.
+ */
+export function localLogKind(start: string): "local" | "other" | "incomplete" {
+  const rows = start.split("\n");
+  const partial = rows.pop() ?? "";
+  const firstChat = rows.findIndex((row) => CHAT_ROW_START.test(row));
+  if (firstChat < 0 && partial !== "") return "incomplete";
+  // Only the lines before the chat: what somebody said is never the header.
+  const header = firstChat < 0 ? rows : rows.slice(0, firstChat);
+  const ids = header.filter((row) => /^\uFEFF*[ \t]*Channel ID:/.test(row));
+  const names = header.filter((row) => /^\uFEFF*[ \t]*Channel Name:[ \t]*\S/.test(row));
+  if (firstChat < 0 && (ids.length === 0 || names.length === 0)) return "incomplete";
+  const local = /^\uFEFF*[ \t]*Channel ID:[ \t]*local[ \t]*\r?$/.test(ids[0] ?? "");
+  return local && ids.length === 1 && names.length === 1 ? "local" : "other";
 }
 
-/** Extract only complete English system movement lines, in their original order. */
-export function parseLocalMoves(text: string): LocalMove[] {
-  const moves: LocalMove[] = [];
-  for (const row of text.split("\n").slice(0, -1)) {
-    const match =
-      /^\uFEFF*\[ (\d{4})\.(\d{2})\.(\d{2}) (\d{2}:\d{2}:\d{2}) \] EVE System > Channel changed to Local : ([A-Za-z0-9][A-Za-z0-9 -]*[A-Za-z0-9]|[A-Za-z0-9])\r?$/.exec(
-        row,
-      );
-    if (match === null) continue;
-    const timestamp = `${String(match[1])}-${String(match[2])}-${String(match[3])}T${String(match[4])}Z`;
-    if (validUtc(timestamp)) moves.push({ timestamp, system: match[5] ?? "" });
+/** How this log says that the character came to a system, in the language of the client. */
+export interface MoveWording {
+  readonly speaker: string;
+  readonly before: string;
+  readonly after: string;
+}
+
+/** The names of all systems, as in the universe file. */
+export type SystemNames = Pick<ReadonlySet<string>, "has">;
+
+/**
+ * Learns the wording from the first line of a Local log, where the game names the system the
+ * character is in. So no language needs its own pattern. Null when the first line is something
+ * else: a player's line must never become the wording.
+ */
+export function learnMoveWording(start: string, systems: SystemNames): MoveWording | null {
+  const row = start
+    .split("\n")
+    .slice(0, -1)
+    .find((line) => CHAT_ROW_START.test(line));
+  const match = CHAT_LINE.exec(row?.replace(/\r$/, "") ?? "");
+  const [, , , , , speaker = "", text = ""] = match ?? [];
+  // "EVE System", "EVE システム": the game's own name stays in the speaker.
+  if (!speaker.includes("EVE")) return null;
+  const found = lastSystemIn(text, systems);
+  if (found === null || found.start === 0) return null;
+  return { speaker, before: text.slice(0, found.start), after: text.slice(found.end) };
+}
+
+/** Where the last system name stands in the text, as a word of its own. */
+function lastSystemIn(text: string, systems: SystemNames) {
+  const inName = (i: number) => /[A-Za-z0-9-]/.test(text.charAt(i));
+  let last: { readonly start: number; readonly end: number } | null = null;
+  for (let start = 0; start < text.length; start++) {
+    if (!inName(start) || (start > 0 && inName(start - 1))) continue;
+    // The longest first: a name may start with another one.
+    for (let end = text.length; end > start; end--) {
+      if (inName(end) || !systems.has(text.slice(start, end))) continue;
+      last = { start, end };
+      start = end;
+      break;
+    }
   }
-  return moves;
+  return last;
+}
+
+/**
+ * The last move in complete lines of a log. Null when there is none, or when the last one is to a
+ * system that is not on the map: then an earlier one is no longer true.
+ */
+export function lastLocalMove(
+  text: string,
+  { speaker, before, after }: MoveWording,
+  systems: SystemNames,
+): LocalMove | null {
+  for (const row of text.split("\n").slice(0, -1).reverse()) {
+    const match = CHAT_LINE.exec(row.replace(/\r$/, ""));
+    if (match === null) continue;
+    const [, year, month, day, time, by, said = ""] = match;
+    if (by !== speaker || !said.startsWith(before) || !said.endsWith(after)) continue;
+    const system = said.slice(before.length, said.length - after.length);
+    const timestamp = `${String(year)}-${String(month)}-${String(day)}T${String(time)}Z`;
+    return systems.has(system) && validUtc(timestamp) ? { timestamp, system } : null;
+  }
+  return null;
 }

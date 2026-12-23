@@ -64,7 +64,7 @@ export class ControlGameClientUseCase {
     auth: GameViewerAuth | null,
     command: (accessToken: string) => Promise<void>,
   ): Promise<CommandResult> {
-    if (!this.targets.has(systemId)) return { status: "unknownSystem" };
+    if (!(await this.targets.has(systemId))) return { status: "unknownSystem" };
     if (auth === null || !auth.scopes.includes(scope)) return { status: "scopeMissing" };
     await command(auth.accessToken);
     return { status: "sent" };

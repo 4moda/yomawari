@@ -10,7 +10,7 @@ import {
 } from "./application/diplomacy/sovereignty-source.port";
 import type { Container } from "./di/container";
 import { createAwsHttpApiHandler, type AwsHttpApiHandler } from "./handler/aws-http-api.handler";
-import type { StarMap } from "./infrastructure/cartography/star-map.loader";
+import type { JumpGraphSource } from "./application/cartography/star-map.port";
 import { isEveClientSecretParameterName } from "./infrastructure/identity/aws-eve-client-secret.client";
 import {
   createAwsSocketCloser,
@@ -26,7 +26,7 @@ import {
 export type ApiLambdaPhase = "dev" | "prd";
 
 export interface ApiLambdaDependencies {
-  readonly starMap: StarMap;
+  readonly jumpGraphs: JumpGraphSource;
   /** Wraps the ESI source with the published file. */
   readonly ansiblexSovereignty?: (esi: SovereigntySource) => AnsiblexSovereigntySource;
   readonly socketSts?: SignerStsClient;
@@ -82,7 +82,7 @@ export async function bootstrapApiLambda(
       secureCookies: true,
       ...(dependencies.version === undefined ? {} : { version: dependencies.version }),
     };
-    const container = createApiContainer(dependencies.starMap, auth);
+    const container = createApiContainer(dependencies.jumpGraphs, auth);
     const { ansiblexSovereignty } = dependencies;
     if (ansiblexSovereignty)
       container.register(ANSIBLEX_SOVEREIGNTY_SOURCE_TOKEN, {

@@ -96,7 +96,14 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   const map = page.getByRole("img", { name: "Universe map" });
   // Following zooms in on the character, where regions are unnamed.
   await expect(map.getByText("Some Pilot", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sound off — click to enable" })).toHaveCount(0);
+  // The system from ESI is enough for the alerts, and so for their sound.
+  const enable = page.getByRole("button", { name: "Sound off — click to enable" });
+  await expect(enable).toBeVisible();
+  await expect(page.getByRole("banner")).toHaveScreenshot("header-sound-off.png", {
+    mask: [page.getByRole("banner").locator("img")],
+  });
+  await enable.click();
+  await expect(enable).toHaveCount(0);
   await appendIntelLog(page, "Local", [
     {
       text: "Channel changed to Local : Jita",
@@ -104,7 +111,6 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
       time: new Date(clockNow).toISOString(),
     },
   ]);
-  const enable = page.getByRole("button", { name: "Sound off — click to enable" });
 
   // The line predates the page, so opening the folder does not alert.
   await say("Perimeter  Sabre x2", 15);
@@ -119,12 +125,6 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await expect(page.getByRole("region", { name: "Recent reports" })).toContainText("Perimeter", {
     timeout: 15_000,
   });
-  await expect(enable).toBeVisible();
-  await expect(page.getByRole("banner")).toHaveScreenshot("header-sound-off.png", {
-    mask: [page.getByRole("banner").locator("img")],
-  });
-  await enable.click();
-  await expect(enable).toHaveCount(0);
   const alerts = page.getByRole("region", { name: "Enemy alerts" });
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
 
@@ -176,54 +176,26 @@ test("a new enemy report nearby raises an alert, also from a hidden tab (server 
   await expect(page).toHaveURL(/#\/$/);
   await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
 
-  // Losing Local leaves fallback distance available, but an in-range report plays no sound.
-  const beforeStop = (await played()).length;
-  const off = page.getByRole("status").filter({ hasText: "Enemy alerts are off" });
-  await expect(off).toHaveCount(0);
+  // Without a move in Local that can be read, the alerts go on from the system that ESI gives.
   await advanceClock(1_000);
   await appendIntelLog(page, "Local", [
     {
-      text: "Unsupported movement event",
+      text: "Channel changed to Local : Somewhere Unknown",
       speaker: "EVE System",
       time: new Date(clockNow).toISOString(),
     },
   ]);
-  // Only the fallback can be refreshed by hand.
-  const refresh = page.getByRole("button", { name: "Refresh location" });
-  await expect(refresh).toBeVisible();
-  await expect(alerts.getByRole("listitem")).toHaveCount(0);
-  // The page says that the alerts stopped, with a sound of its own.
-  await expect(off).toContainText("your Local log does not show your system", { timeout: 15_000 });
-  await expect(own.getByText("Enemy alerts are off")).toBeVisible();
-  await expect.poll(async () => (await played()).length).toBeGreaterThan(beforeStop);
-  const beforeFallback = (await played()).length;
-  await advanceClock(1_000);
-  await say("Perimeter  Rook x2");
-  await expect(own.getByRole("region", { name: "Recent reports" })).toContainText("Rook", {
+  // Only a location from ESI can be refreshed by hand.
+  await expect(page.getByRole("button", { name: "Refresh location" })).toBeVisible({
     timeout: 15_000,
   });
-  await expect(page.getByRole("list", { name: "Reports from the last 10 minutes" })).toContainText(
-    "Perimeter",
-  );
+  // The reports from before are not told again.
   await expect(alerts.getByRole("listitem")).toHaveCount(0);
-  expect(await played()).toHaveLength(beforeFallback);
-  // Appending a verified movement to the same Local log restores Local without replacing the file.
-  await advanceClock(1_000);
-  await appendIntelLog(page, "Local", [
-    {
-      text: "Channel changed to Local : Jita",
-      speaker: "EVE System",
-      time: new Date(clockNow).toISOString(),
-    },
-  ]);
-  await expect(refresh).toHaveCount(0, { timeout: 25_000 });
-  await expect(off).toHaveCount(0);
-  await expect(alerts.getByRole("listitem")).toHaveCount(0);
-  expect(await played()).toHaveLength(beforeFallback);
+  const beforeEsi = (await played()).length;
   await advanceClock(1_000);
   await say("New Caldari  Hawk x2");
   await expect(alerts.getByRole("listitem")).toContainText("Hawk", { timeout: 15_000 });
-  await expect.poll(async () => (await played()).length).toBeGreaterThan(beforeFallback);
+  await expect.poll(async () => (await played()).length).toBeGreaterThan(beforeEsi);
 });
 
 test("the alerts say that they stopped when the session ends behind the game (server mocked)", async ({
@@ -320,7 +292,8 @@ test("the alerts say that they stopped when the session ends behind the game (se
     "href",
     "/api/auth/login",
   );
-  await expect.poll(played).toHaveLength(0);
+  await expect.poll(async () => (await played()).length).toBeGreaterThan(0);
+  const heard = (await played()).length;
   const askedWhenStopped = asked;
 
   await page.evaluate(() => {
@@ -336,6 +309,6 @@ test("the alerts say that they stopped when the session ends behind the game (se
   await expect(stopped).toBeVisible();
   await stopped.getByRole("button", { name: "Dismiss" }).click();
   await expect(stopped).toHaveCount(0);
-  expect(await played()).toHaveLength(0);
+  expect(await played()).toHaveLength(heard);
   expect(asked).toBe(askedWhenStopped);
 });

@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { GetObjectCommand } from "@aws-sdk/client-s3";
-import { describe, expect, it, vi } from "vitest";
-import { createApiLambdaHandler, handler } from "./aws-api-entry";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
+import { createApiLambdaHandler, createJumpGraphSource, handler } from "./aws-api-entry";
 import type { AwsHttpApiEvent } from "./handler/aws-http-api.handler";
 
 const proof = "synthetic-origin-proof".padEnd(48, "x");
@@ -24,6 +24,10 @@ const validEnv = {
     "arn:aws:kms:ap-northeast-1:123456789012:key/11111111-1111-1111-1111-111111111111",
   EVE_SSO_CLIENT_SECRET_PARAMETER_NAME: "/eve/yomawari/dev/eve-sso-client-secret",
 };
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("API Lambda entry", () => {
   it("exports a lazy Lambda handler", () => {
@@ -68,34 +72,34 @@ describe("API Lambda entry", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("starts from the published universe, or with a warning looks for the packaged one", async () => {
+  it("loads the published star map once, on the first use", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const universe = join(import.meta.dirname, "../../../data/universe.json");
+    const read = vi.fn(() => readFile(universe, "utf8"));
+    const graphs = createJumpGraphSource({ read });
+    expect(read).not.toHaveBeenCalled();
+
+    const [graph, same] = await Promise.all([graphs.load(), graphs.load()]);
+
+    expect(graph.has(toSystemId(30000142))).toBe(true);
+    expect(same).toBe(graph);
+    expect(read).toHaveBeenCalledExactlyOnceWith("universe.json");
+    expect(info).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^Star map loaded \(event=star_map_loaded, readMs=\d+, buildMs=\d+\)$/),
+    );
+  });
+
+  it("looks for the packaged star map with a warning, and tries again after a failure", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const start = async (body: string) => {
-      const s3 = vi.fn().mockResolvedValue({
-        Body: { transformToWebStream: () => new Blob([body]).stream() },
-      });
-      const clients = {
-        dynamo: { send: vi.fn() },
-        kms: { send: vi.fn() },
-        ssm: { send: vi.fn().mockRejectedValue(new Error("synthetic")) },
-        s3: { send: s3 },
-      };
-      const invoke = createApiLambdaHandler(validEnv, () => clients, createProofClient);
-      await expect(invoke(event)).rejects.toThrow(); // No release file outside the package.
-      expect((s3.mock.calls[0] as [GetObjectCommand])[0].input).toEqual({
-        Bucket: "eve-common-web",
-        ExpectedBucketOwner: "123456789012",
-        Key: "yomawari/dev/data/universe.json",
-      });
-    };
-    await start(await readFile(join(import.meta.dirname, "../../../data/universe.json"), "utf8"));
-    expect(warn).not.toHaveBeenCalled();
-    await start("{}");
-    await vi.waitFor(() => {
-      expect(warn).toHaveBeenCalledExactlyOnceWith(
-        "Published data not used (event=static_data_fallback, file=universe.json, reason=ZodError)",
-      );
-    });
-    warn.mockRestore();
+    const read = vi.fn(() => Promise.resolve("{}"));
+    const graphs = createJumpGraphSource({ read });
+
+    // No universe file next to the source: only the package has one.
+    await expect(graphs.load()).rejects.toThrow("Unable to load the packaged API universe.");
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "Published data not used (event=static_data_fallback, file=universe.json, reason=ZodError)",
+    );
+    await expect(graphs.load()).rejects.toThrow("Unable to load the packaged API universe.");
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });

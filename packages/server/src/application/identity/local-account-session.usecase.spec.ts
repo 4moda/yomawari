@@ -294,7 +294,7 @@ describe("createLocalAccountSession", () => {
         readLocation,
         refreshToken,
         hasRequiredScopes,
-        hasMarkerSystem: (systemId) => systemId === WEST,
+        hasMarkerSystem: (systemId) => Promise.resolve(systemId === WEST),
         readEvidence,
       },
     );
@@ -322,7 +322,7 @@ describe("createLocalAccountSession", () => {
         readLocation,
         refreshToken,
         hasRequiredScopes,
-        hasMarkerSystem: (systemId) => systemId === WEST,
+        hasMarkerSystem: (systemId) => Promise.resolve(systemId === WEST),
         readEvidence,
       },
     );
@@ -346,7 +346,7 @@ describe("createLocalAccountSession", () => {
         readLocation,
         refreshToken,
         hasRequiredScopes,
-        hasMarkerSystem: () => true,
+        hasMarkerSystem: () => Promise.resolve(true),
       },
     );
     expect(skipped.kind).toBe("ok");
@@ -370,7 +370,7 @@ describe("createLocalAccountSession", () => {
         readLocation,
         refreshToken,
         hasRequiredScopes,
-        hasMarkerSystem: () => true,
+        hasMarkerSystem: () => Promise.resolve(true),
       },
     );
     expect(revokedMidRead.kind).toBe("ok");
@@ -391,7 +391,7 @@ describe("createLocalAccountSession", () => {
         readLocation,
         refreshToken,
         hasRequiredScopes,
-        hasMarkerSystem: (systemId) => systemId === WEST,
+        hasMarkerSystem: (systemId) => Promise.resolve(systemId === WEST),
       },
     );
     expect(excluded.kind).toBe("ok");
@@ -412,7 +412,7 @@ describe("createLocalAccountSession", () => {
         readLocation,
         refreshToken,
         hasRequiredScopes: () => true,
-        hasMarkerSystem: () => true,
+        hasMarkerSystem: () => Promise.resolve(true),
       }),
     ).toEqual({ kind: "tooLarge" });
     expect(refreshToken).not.toHaveBeenCalled();
@@ -425,7 +425,7 @@ describe("createLocalAccountSession", () => {
         readLocation,
         refreshToken,
         hasRequiredScopes: () => true,
-        hasMarkerSystem: () => true,
+        hasMarkerSystem: () => Promise.resolve(true),
       }),
     ).toEqual({ kind: "ended" });
     expect(readLocation).not.toHaveBeenCalled();

@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import type { StarMap } from "./infrastructure/cartography/star-map.loader";
+import type { JumpGraphSource } from "./application/cartography/star-map.port";
 import { JUMP_BRIDGE_CONTROLLER_TOKEN } from "./presentation/cartography/jump-bridge.controller";
 import { registerCore } from "./composition/core.registry";
 import { Container } from "./di/container";
@@ -65,11 +65,11 @@ export type AppAuth = AppStorage & {
 /**
  * Wires the server's dependencies into a fresh DI container via the storage and core registries.
  */
-export function createApiContainer(starMap: StarMap, auth: AppAuth): Container {
+export function createApiContainer(jumpGraphs: JumpGraphSource, auth: AppAuth): Container {
   const container = new Container();
   auth.registerStorage(container);
   registerCore(container, {
-    starMap,
+    jumpGraphs,
     sso: auth.sso,
     webUrl: auth.webUrl,
     ...(auth.version !== undefined ? { version: auth.version } : {}),

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   isLocalChannel,
+  lastLocalMove,
+  learnMoveWording,
+  localLogKind,
   parseChatLines,
   parseLogFileName,
   parseLogHeader,
@@ -18,6 +21,10 @@ describe("parseLogFileName", () => {
   it("refuses other files", () => {
     expect(parseLogFileName("20261214_030405.txt")).toBeNull();
     expect(parseLogFileName("notes.txt")).toBeNull();
+  });
+
+  it("gives no start time for an impossible date", () => {
+    expect(parseLogFileName("Local_20260230_030405_42.txt")?.startedAt).toBeNaN();
   });
 });
 
@@ -69,53 +76,75 @@ describe("parseChatLines", () => {
   });
 });
 
-// Synthetic examples only; untranslated system messages are unsupported.
-describe("Local movement", () => {
-  it("accepts only complete English system lines with valid dates", async () => {
-    const { parseLocalMoves } = await import("./chat-log.service");
-    expect(
-      parseLocalMoves(
-        "[ 2026.02.28 01:02:03 ] EVE System > Channel changed to Local : Test-1\r\n" +
-          "[ 2026.02.30 01:02:03 ] EVE System > Channel changed to Local : Test-2\n" +
-          "[ 2026.02.28 01:02:03 ] Pilot > Channel changed to Local : Test-3\n" +
-          "[ 2026.02.28 01:02:03 ] EVE System > 別の言語\n" +
-          "[ 2026.02.28 01:02:03 ] EVE System > Channel changed to Local : Partial",
-      ),
-    ).toEqual([{ timestamp: "2026-02-28T01:02:03Z", system: "Test-1" }]);
+describe("localLogKind", () => {
+  const chat = "[ 2026.12.16 03:04:05 ] Pilot > hello\n";
+
+  it("knows Local by the channel ID, whatever the channel is called", () => {
+    expect(localLogKind("  Channel ID: local\r\n  Channel Name: Lokal\r\n")).toBe("local");
+    expect(localLogKind("  Channel ID: player_1\n  Channel Name: Local\n")).toBe("other");
   });
-  it("selects only a valid Local file for the exact safe character ID", async () => {
-    const { selectLocalLog } = await import("./chat-log.service");
-    const text = "  Channel ID: local\n  Channel Name: Local\n";
-    const valid = { name: "Local_20261214_030405_42.txt", headerPrefix: text };
+
+  it("does not take chat or a doubled ID for the header", () => {
+    expect(localLogKind(chat + "Channel ID: local\nChannel Name: Local\n")).toBe("other");
+    expect(localLogKind("Channel ID: local\nChannel ID: x\nChannel Name: Local\n")).toBe("other");
+  });
+
+  it("waits while the header is being written", () => {
+    expect(localLogKind("")).toBe("incomplete");
+    expect(localLogKind("Channel ID: local\n")).toBe("incomplete");
+    expect(localLogKind("Channel ID: local\nChannel Name: Local")).toBe("incomplete");
+  });
+});
+
+// The Japanese line has the form of a real one; the third language is made up.
+describe("the wording of a move", () => {
+  const systems = new Set(["Jita", "New Caldari", "Caldari", "J-GAMP"]);
+  const row = (speaker: string, text: string, time = "03:04:05") =>
+    `\uFEFF[ 2026.12.14 ${time} ] ${speaker} > ${text}\r\n`;
+
+  it.each([
+    ["EVE System", "Channel changed to Local : ", ""],
+    ["EVE システム", "チャンネル名が ローカル : ", "* に変更されました"],
+    ["EVE-Xyz", "Kanalo nun estas Loka: ", " (nova)"],
+  ])("is learned from the first line of %s", (speaker, before, after) => {
+    const start = "  Channel ID: local\r\n\r\n" + row(speaker, `${before}New Caldari${after}`);
+    const wording = learnMoveWording(start, systems);
+    expect(wording).toEqual({ speaker, before, after });
+    if (wording === null) return;
+
+    const log =
+      start +
+      row(speaker, `${before}J-GAMP${after}`, "03:05:00") +
+      row("Some Pilot", `${before}Jita${after}`, "03:06:00") +
+      row(speaker, "Something about Jita", "03:07:00") +
+      "a continued message\r\n";
+    expect(lastLocalMove(log, wording, systems)).toEqual({
+      timestamp: "2026-12-14T03:05:00Z",
+      system: "J-GAMP",
+    });
+  });
+
+  it("is not learned from a player, a bare name, a later line or an unknown system", () => {
+    const move = row("EVE System", "Channel changed to Local : Jita");
+    for (const start of [
+      row("Some Pilot", "going to Jita") + move,
+      row("EVE System", "Jita"),
+      row("EVE System", "Channel changed to Local : Jitaa"),
+      row("EVE System", "welcome") + move,
+      move.trimEnd(),
+      "",
+    ])
+      expect(learnMoveWording(start, systems)).toBeNull();
+  });
+
+  it("gives no move when the last one is to an unknown system or at an impossible time", () => {
+    const wording = { speaker: "EVE System", before: "Channel changed to Local : ", after: "" };
+    const move = row("EVE System", "Channel changed to Local : Jita");
+    expect(lastLocalMove(move + move.replace("Jita", "Elsewhere"), wording, systems)).toBeNull();
+    expect(lastLocalMove(move + move.replace("12.14", "02.30"), wording, systems)).toBeNull();
+    // A line still being written does not count yet.
     expect(
-      selectLocalLog(
-        [
-          { name: "Local_20260230_030405_42.txt", headerPrefix: text },
-          { name: "Local_20261215_030405_43.txt", headerPrefix: text },
-          { name: "Intel_20261215_030405_42.txt", headerPrefix: text },
-          {
-            name: "Local_20261215_030405_42.txt",
-            headerPrefix: "Channel ID: other\nChannel Name: Local\n",
-          },
-          valid,
-        ],
-        42,
-      ),
-    ).toEqual(valid.name);
-    const forged = {
-      name: "Local_20261216_030405_42.txt",
-      headerPrefix: "[ 2026.12.16 03:04:05 ] Pilot > hello\n" + text,
-    };
-    const duplicate = {
-      name: "Local_20261217_030405_42.txt",
-      headerPrefix: text + "Channel ID: other\n",
-    };
-    const partial = {
-      name: "Local_20261218_030405_42.txt",
-      headerPrefix: "Channel ID: local\nChannel Name: Local",
-    };
-    const tie = { name: "local_20261214_030405_42.txt", headerPrefix: text };
-    expect(selectLocalLog([forged, duplicate, partial, tie, valid], 42)).toBe(valid.name);
-    expect(selectLocalLog([valid], Number.MAX_SAFE_INTEGER + 1)).toBeNull();
+      lastLocalMove(move + move.replace("Jita", "Elsewhere").trimEnd(), wording, systems),
+    ).toMatchObject({ system: "Jita" });
   });
 });

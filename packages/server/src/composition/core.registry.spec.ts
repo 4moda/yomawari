@@ -61,6 +61,8 @@ const starMap = loadStarMap({
   stargates: [],
 });
 
+const jumpGraphs = { load: () => Promise.resolve(starMap.graph) };
+
 const stubSso: EveSso = {
   startLogin: () => ({ url: "https://sso.test/authorize", state: "s", codeVerifier: "v" }),
   exchangeCode: () =>
@@ -77,7 +79,7 @@ const stubSso: EveSso = {
 function withMemoryStorage(sso: EveSso | null): Container {
   const container = new Container();
   registerMemoryStorage(container);
-  registerCore(container, { starMap, sso, webUrl: "http://localhost:5173/" });
+  registerCore(container, { jumpGraphs, sso, webUrl: "http://localhost:5173/" });
   return container;
 }
 

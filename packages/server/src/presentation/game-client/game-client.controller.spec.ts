@@ -29,7 +29,7 @@ function setup(fail = false) {
     }),
   };
   const controller = new GameClientController(
-    new ControlGameClientUseCase(game, { has: (id) => id === 30000142 }),
+    new ControlGameClientUseCase(game, { has: (id) => Promise.resolve(id === 30000142) }),
   );
   return { game, controller };
 }

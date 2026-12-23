@@ -1,6 +1,6 @@
 import type { KillmailFiles } from "./application/activity/killmail-files.port";
 import { ANSIBLEX_SCOPES } from "./application/cartography/ansiblex-source.port";
-import { JUMP_GRAPH_TOKEN } from "./application/cartography/star-map.port";
+import { JUMP_GRAPH_SOURCE_TOKEN } from "./application/cartography/star-map.port";
 import { ESI_SCOPE_READ_ONLINE, type GameClient } from "./application/game-client/game-client.port";
 import { AccountGrantTokenUseCase } from "./application/identity/account-grant-token.usecase";
 import type { EsiAccessToken } from "./application/identity/esi-token.usecase";
@@ -80,15 +80,7 @@ export function createLocalAccountCore(
   const tokens = new AccountGrantTokenUseCase(sessionReader, grants, sso);
   const rosterOnline =
     experimentalStaticUniverseMap === true ? experimentalRosterOnline : undefined;
-  const markerSystems = new Set(
-    rosterOnline === undefined
-      ? []
-      : container
-          .resolve(JUMP_GRAPH_TOKEN)
-          .systems()
-          .filter(({ position2D }) => position2D !== null)
-          .map(({ id }) => id),
-  );
+  const jumpGraphs = container.resolve(JUMP_GRAPH_SOURCE_TOKEN);
 
   const localSession = createLocalAccountSession({
     sso,
@@ -202,7 +194,10 @@ export function createLocalAccountCore(
                 readLocation: (token) => location.execute(token),
                 refreshToken: (selection, characterId) => tokens.refresh(selection, characterId),
                 hasRequiredScopes: onlineLocationScopes,
-                hasMarkerSystem: (systemId) => markerSystems.has(systemId),
+                hasMarkerSystem: async (systemId) => {
+                  const graph = await jumpGraphs.load();
+                  return graph.has(systemId) && graph.system(systemId).position2D !== null;
+                },
                 ...(ansiblex === null
                   ? {}
                   : { readEvidence: (characterId) => ansiblex.evidence(characterId) }),

@@ -42,6 +42,7 @@ const graph = JumpGraph.build(
   ],
   [],
 );
+const graphs = { load: vi.fn(() => Promise.resolve(graph)) };
 
 function makeController(repo?: JumpBridgeSetRepository, source?: AnsiblexSource) {
   const saved = new Map<OwnerId, JumpBridgeSet>();
@@ -50,10 +51,10 @@ function makeController(repo?: JumpBridgeSetRepository, source?: AnsiblexSource)
     put: (set) => Promise.resolve(void saved.set(set.ownerId, set)),
     delete: (ownerId) => Promise.resolve(void saved.delete(ownerId)),
   };
-  const bridges = new JumpBridgesUseCase(store, graph);
+  const bridges = new JumpBridgesUseCase(store, graphs);
   return new JumpBridgeController(
     bridges,
-    source ? new SyncAnsiblexUseCase(source, bridges, graph) : null,
+    source ? new SyncAnsiblexUseCase(source, bridges, graphs) : null,
   );
 }
 
