@@ -11,7 +11,7 @@ export interface ShipNames {
   readonly names: { readonly en: string; readonly ja?: string; readonly zh?: string };
 }
 
-/** The ship dictionary file, data/ships.json, made by `sde:import` and read by the server only. */
+/** The ship dictionary file, data/ships.json, made by `sde:import`; web reads the names, the feed the groups. */
 export interface ShipNameFile {
   readonly formatVersion: 1;
   readonly sde: { readonly buildNumber: number; readonly releaseDate: string };

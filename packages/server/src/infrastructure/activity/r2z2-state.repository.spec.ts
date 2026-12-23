@@ -16,7 +16,7 @@ import {
   type NamedKillmail,
 } from "../../application/activity/killmail-files.port";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
-import { ESI_TYPES_URL, EsiShipGroupsClient } from "./esi-ship-groups.client";
+import { EsiNamesClient } from "./esi-names.client";
 import { R2z2StateRepository } from "./r2z2-state.repository";
 
 const folder = mkdtempSync(join(tmpdir(), "yomawari-r2z2-"));
@@ -91,7 +91,7 @@ describe("killmail files", () => {
     const prepare = new PrepareKillmailFiles(
       { resolveNames: () => Promise.resolve(new Map()) },
       { knownTickers: () => new Map(), loadTickers: () => Promise.resolve(new Map()) },
-      { resolveShipGroups: () => Promise.resolve(new Map()) },
+      new Map(),
     );
     const feed = new RunKillmailFeed(
       {
@@ -161,11 +161,12 @@ describe("killmail files", () => {
     });
     const file = { kill, sequence: 11, publishedMs: now };
     const aborted = vi.fn();
-    const fetchFn = vi.fn<typeof fetch>((url, init) => {
-      if (url === ESI_TYPES_URL + "8/") return Promise.resolve(Response.json({ group_id: 9 }));
+    const fetchFn = vi.fn<typeof fetch>((_url, init) => {
+      if (init?.body === "[7]")
+        return Promise.resolve(Response.json([{ id: 7, name: "Corporation" }]));
       return new Promise((resolve, reject) => {
         const late = setTimeout(() => {
-          resolve(Response.json({ group_id: 19 }));
+          resolve(Response.json([{ id: 8, name: "Ship" }]));
         }, 30_000);
         init?.signal?.addEventListener(
           "abort",
@@ -178,6 +179,9 @@ describe("killmail files", () => {
         );
       });
     });
+    // One name is already known; asking for the others stalls.
+    const names = new EsiNamesClient(fetchFn);
+    await names.resolveNames([7]);
     const snapshots: ReturnType<R2z2StateRepository["latestKillmails"]>[] = [];
     const publish = vi.fn<FeedEvents["publish"]>(() => {
       snapshots.push(state.latestKillmails(Date.now()));
@@ -188,12 +192,12 @@ describe("killmail files", () => {
       { publish },
       () => new Date(),
       new PrepareKillmailFiles(
-        { resolveNames: () => Promise.resolve(new Map([[7, "Corporation"]])) },
+        names,
         {
           knownTickers: () => new Map(),
           loadTickers: () => Promise.resolve(new Map([[7, "CORP"]])),
         },
-        new EsiShipGroupsClient(fetchFn),
+        new Map([[8, 9]]),
       ),
     );
     const cycle = feed.step();
@@ -291,7 +295,7 @@ describe("killmail files", () => {
         new PrepareKillmailFiles(
           { resolveNames: () => Promise.resolve(new Map()) },
           { knownTickers: () => new Map(), loadTickers: () => Promise.resolve(new Map()) },
-          { resolveShipGroups: () => Promise.resolve(new Map()) },
+          new Map(),
         ),
       );
     let feed = boot();

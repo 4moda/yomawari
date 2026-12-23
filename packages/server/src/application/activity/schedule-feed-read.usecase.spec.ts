@@ -106,11 +106,11 @@ describe("scheduleFeedRead", () => {
     expect(freed.nextAllowedAtMs).toBe((misses.at(-1) ?? 0) + FEED_AFTER_MISS_MS);
     expect(freed.delayMs).toBe(0);
 
-    const requestGap = scheduleFeedRead(START, state({ lastRequestMs: START - 100 }), {
+    const requestGap = scheduleFeedRead(START, state({ lastRequestMs: START - 40 }), {
       kind: "idle",
     });
-    expect(requestGap.nextAllowedAtMs).toBe(START + 400);
-    expect(requestGap.delayMs).toBe(400);
+    expect(requestGap.nextAllowedAtMs).toBe(START + FEED_REQUEST_GAP_MS - 40);
+    expect(requestGap.delayMs).toBe(FEED_REQUEST_GAP_MS - 40);
   });
 
   it("enforces the sequence gap without capping nextAllowedAtMs", () => {
