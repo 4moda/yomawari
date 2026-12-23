@@ -34,8 +34,8 @@
 
 | 関数 | ハンドラー | アーキ / メモリ / タイムアウト / 同時実行 | `live` の呼び出し元 |
 |---|---|---|---|
-| `api` | `index.handler` | `arm64` / `dev` 256 MB・`prd` 512 MB / 25s / 予約 `dev` 5・`prd` 10 | HTTP API `ANY /api/{proxy+}`（[apigateway-http-routes](apigateway-http-routes.template.yaml)） |
-| `websocket` | `index.websocketHandler` | `arm64` / 256 MB / 15s / 予約 `dev` 5・`prd` 10 | WebSocket API `$connect`・`$disconnect`（[apigateway-websocket-routes](apigateway-websocket-routes.template.yaml)） |
+| `api` | `index.handler` | `arm64` / `dev` 256 MB・`prd` 512 MB / 25s / 予約 `dev` 30・`prd` 50 | HTTP API `ANY /api/{proxy+}`（[apigateway-http-routes](apigateway-http-routes.template.yaml)） |
+| `websocket` | `index.websocketHandler` | `arm64` / 256 MB / 15s / 予約 `dev` 30・`prd` 50 | WebSocket API `$connect`・`$disconnect`（[apigateway-websocket-routes](apigateway-websocket-routes.template.yaml)） |
 | `fanout` | `index.fanout` | 未指定（既定 `x86_64`）/ 256 MB / 10s / 予約なし（SQS との接続の上限 10） | SQS（[lambda-event-source-mapping-fanout](lambda-event-source-mapping-fanout.template.yaml)） |
 | `feed` | `feed.feed` | `arm64` / 512 MB / `dev` 240s・`prd` 55s / 予約 1（単一ライター） | Scheduler `read-feed`（[eventbridge-scheduler-feed](eventbridge-scheduler-feed.template.yaml)。`dev` 5 分・`prd` 1 分間隔） |
 | `static-data` | `static-data.staticData` | `arm64` / 2048 MB / 300s / 予約 1 | Scheduler `sde`・`sovereignty`・`activity`（[eventbridge-scheduler-static-data](eventbridge-scheduler-static-data.template.yaml)。間隔は[配信設計](../../docs/cloud/architecture.md#共有データの作成)） |
@@ -78,7 +78,7 @@
 | `noindex`（`DevNoIndex` / `Outputs.DevResponseHeadersPolicyId`） | `X-Robots-Tag: noindex` を付与 | 付与しない | 開発環境を検索対象にしない |
 | ビューワーゲート（`viewer-gate` / `api-viewer-gate`） | `eve-yomawari-dev-viewer-gate`・`eve-yomawari-dev-api-viewer-gate`（Host 限定・Basic 認証） | `eve-yomawari-prd-viewer-gate`・`eve-yomawari-prd-api-viewer-gate`（別途レビューした本番用構成） | `dev` の閲覧制限を `prd` に流用しない。両 Phase とも自環境の関数を関連付ける |
 | Feed 配信（`/killmails/v1/*`・`Feed` オリジン） | 常に有効。`/feed/yomawari/dev/files`、5 分間隔 | 常に有効。`/feed/yomawari/prd/files`、1 分間隔 | テンプレートは同一。キーグループ（`eve-yomawari-${Phase}-feed`）と署名秘密鍵（`/eve/yomawari/${Phase}/feed-cookie-private-key`）は環境ごとに分離し、流用しない |
-| API Lambda 規模（`lambda-function-api.template.yaml`） | 256 MB / 予約同時実行 5 | 512 MB / 予約同時実行 10 | 環境別の負荷・費用調整 |
+| API Lambda 規模（`lambda-function-api.template.yaml`） | 256 MB / 予約同時実行 30 | 512 MB / 予約同時実行 50 | 環境別の負荷・費用調整 |
 
 ### Feed 配信（両 Phase 共通）
 
