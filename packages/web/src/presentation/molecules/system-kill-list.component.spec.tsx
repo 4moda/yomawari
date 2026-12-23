@@ -7,19 +7,26 @@ import { SystemKillList } from "./system-kill-list.component";
 const kill: SystemKillDto = {
   killmailId: 140000001,
   occurredAt: "2026-12-12T11:55:00.000Z",
-  victimShipTypeId: 587,
-  victimShipName: "Rifter",
-  victimCharacterId: 91000001,
-  victimName: "Some Pilot",
-  victimCorporationId: 98000001,
-  victimCorporationName: "Some Corp",
-  victimAllianceId: 99000001,
-  victimAllianceName: "Some Alliance",
-  victimTicker: "SOME",
-  victimStanding: "terrible",
-  attackerShipTypeId: 603,
-  attackerShipName: "Merlin",
-  attackerCount: 3,
+  systemId: 30000142,
+  victim: {
+    characterId: 91000001,
+    name: "Some Pilot",
+    corporationId: 98000001,
+    corporationName: "Some Corp",
+    allianceId: 99000001,
+    allianceName: "Some Alliance",
+    ticker: "SOME",
+    shipTypeId: 587,
+    shipGroupId: 25,
+    shipName: "Rifter",
+    standing: "terrible",
+  },
+  attackers: {
+    playerCount: 3,
+    friendlyCount: 0,
+    ships: [{ shipTypeId: 603, shipGroupId: 25, shipName: "Merlin", count: 3 }],
+    pilots: [],
+  },
   totalValue: 1_234_000_000,
   pod: null,
 };
@@ -41,21 +48,31 @@ describe("SystemKillList", () => {
   it("shows one line with the label, names, attackers, value and age", () => {
     const [row] = show([kill]);
 
-    expect(row?.textContent).toBe("KillRifterSome Pilot [SOME]×31.2B5m");
+    expect(row?.textContent).toBe("KillRifterSome Pilot [SOME]1.2B5mAttackers×3");
     expect(screen.getByText("5m").title).toBe("Dec 12, 11:55 EVE");
   });
 
-  it("shows the victim's ship and face, and the ship of the final blow", () => {
+  it("shows the victim's ship, face and ship class", () => {
     const [row] = show([kill]);
 
     expect([...(row?.querySelectorAll("img") ?? [])].map((i) => i.getAttribute("src"))).toEqual([
       "https://images.evetech.net/types/587/render?size=64",
       "https://images.evetech.net/characters/91000001/portrait?size=64",
-      "https://images.evetech.net/types/603/render?size=64",
     ]);
-    expect(
-      screen.getByRole("img", { name: "Merlin: final blow or first listed. 3 attackers" }),
-    ).toBeTruthy();
+    expect(row?.querySelector("[data-ship-class='frigate']")).toBeTruthy();
+  });
+
+  it("pins the card of one kill at a time", () => {
+    show([kill, { ...kill, killmailId: 7 }]);
+    const buttons = screen.getAllByRole("button", { name: "Attackers (3): Merlin ×3" });
+    const expanded = () => buttons.map((button) => button.getAttribute("aria-expanded"));
+
+    act(() => buttons[0]?.click());
+    expect(expanded()).toEqual(["true", "false"]);
+    act(() => buttons[1]?.click());
+    expect(expanded()).toEqual(["false", "true"]);
+    act(() => buttons[1]?.click());
+    expect(expanded()).toEqual(["false", "false"]);
   });
 
   it("marks the pod beside the ship, and counts the age from it", () => {
@@ -67,7 +84,7 @@ describe("SystemKillList", () => {
   });
 
   it("labels each kill by the standing towards its victim", () => {
-    show([{ ...kill, victimStanding: "friendly" }]);
+    show([{ ...kill, victim: { ...kill.victim, standing: "friendly" } }]);
 
     expect(screen.getByText("Loss")).toBeTruthy();
   });
@@ -103,16 +120,17 @@ describe("SystemKillList", () => {
   it("names the corporation while no ticker is known, and copes without pictures", () => {
     const nameless = {
       ...kill,
-      victimShipTypeId: null,
-      victimShipName: null,
-      victimCharacterId: null,
-      victimName: null,
-      victimAllianceId: null,
-      victimAllianceName: null,
-      victimTicker: null,
-      attackerShipTypeId: null,
-      attackerShipName: null,
-      attackerCount: 1,
+      victim: {
+        ...kill.victim,
+        shipTypeId: null,
+        shipGroupId: null,
+        shipName: null,
+        characterId: null,
+        name: null,
+        allianceId: null,
+        allianceName: null,
+        ticker: null,
+      },
     };
     const [corpOnly, old] = show([
       { ...nameless, occurredAt: "2026-12-12T09:00:00.000Z" },
@@ -120,7 +138,7 @@ describe("SystemKillList", () => {
     ]);
 
     expect(corpOnly?.querySelector("img")).toBeNull();
-    expect(corpOnly?.textContent).toBe("Kill??Unknown ship[Some Corp]?×11.2B3h");
+    expect(corpOnly?.textContent).toBe("Kill??Unknown ship[Some Corp]1.2B3hAttackers×3");
     expect(old?.textContent).toContain("2d");
   });
 });

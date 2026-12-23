@@ -2,11 +2,15 @@ import type { SystemKillDto } from "@yomawari/shared/activity";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { characterPortraitUrl, shipImageUrl } from "../../domain/portrait-url.service";
+import { shipClass } from "../../domain/ship-class.service";
 import { KillLabel } from "../atoms/kill-label.component";
 import { PilotName } from "../atoms/pilot-name.component";
 import { PodMarker } from "../atoms/pod-marker.component";
 import { ReportImage } from "../atoms/report-image.component";
+import { ShipClassIcon } from "../atoms/ship-class-icon.component";
+import { Text } from "../atoms/text.component";
 import { ZkillLink } from "../atoms/zkill-link.component";
+import { KillAttackers, type AttackersCardState } from "./kill-attackers.component";
 import styles from "./system-kill-list.module.scss";
 
 interface SystemKillListProps {
@@ -19,7 +23,7 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const AGE_UPDATE_MS = 30_000;
-/** The pictures are drawn 32 px square; twice that stays sharp on a dense screen. */
+/** The pictures are drawn 24 px square; more than twice that stays sharp on a dense screen. */
 const PICTURE = 64;
 
 /**
@@ -56,14 +60,18 @@ function age(language: string, elapsedMs: number): string {
   );
 }
 
+const COLUMNS = ["result", "ship", "pilot", "value", "age", "attackers"] as const;
+
 /**
- * Killmails, one line each, pictures first: the kill's label (a link to the killmail), the lost ship
- * and its pilot, their names (ship, the pod if that went too, pilot and ticker), the ship of the final
- * blow with the number of attackers, ISK and age. Pictures and names link to zKillboard.
+ * Killmails in columns: the kill's label (a link to the killmail), the lost ship and its pilot with
+ * their pictures, what it was worth, its age, and who did it. Pictures and names link to zKillboard.
  */
 export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
   const { t, i18n } = useTranslation();
   const now = Date.parse(observedAt) + useTimeOnScreen(observedAt);
+  // One card at a time; that of a kill no longer listed does not count.
+  const [opened, setOpened] = useState<{ id: number; card: AttackersCardState } | null>(null);
+  const card = kills.some(({ killmailId }) => killmailId === opened?.id) ? opened : null;
   const eveTime = new Intl.DateTimeFormat(i18n.language, {
     month: "short",
     day: "numeric",
@@ -72,125 +80,133 @@ export function SystemKillList({ kills, observedAt }: SystemKillListProps) {
     hourCycle: "h23",
     timeZone: "UTC",
   });
-  const number = new Intl.NumberFormat(i18n.language);
   const isk = new Intl.NumberFormat(i18n.language, {
     notation: "compact",
     maximumFractionDigits: 1,
   });
 
   return (
-    // The box whose width decides what there is room for.
-    <div className={styles.box}>
-      <ul className={styles.list} aria-label={t("system.kills.heading")}>
-        {kills.map((kill) => {
-          const ship = kill.victimShipName ?? t("system.kills.unknownShip");
-          const pilot = kill.victimName;
-          const attackerShip = kill.attackerShipName ?? t("system.kills.unknownShip");
-          const attackers = t("system.kills.finalBlow", {
-            ship: attackerShip,
-            attackers: t("system.kills.attackers", { count: kill.attackerCount }),
-          });
-          // As new as the last loss: the pod's, if that went too.
-          const lostAt = kill.pod?.occurredAt ?? kill.occurredAt;
-          const occurredAt = new Date(lostAt);
-          return (
-            <li key={kill.killmailId} className={styles.row}>
-              <ZkillLink
-                kind="kill"
-                id={kill.killmailId}
-                label={t(
-                  kill.victimStanding === "friendly" ? "report.lossLink" : "report.killLink",
-                  { pilot: pilot ?? ship },
-                )}
-              >
-                <KillLabel standing={kill.victimStanding} />
-              </ZkillLink>
-              <ZkillLink kind="kill" id={kill.killmailId} className={styles.picture} mouseOnly>
-                <ReportImage
-                  src={
-                    kill.victimShipTypeId === null
-                      ? null
-                      : shipImageUrl(kill.victimShipTypeId, PICTURE)
-                  }
-                  label={kill.victimShipName ?? "?"}
-                  alt=""
-                  title={ship}
-                />
-              </ZkillLink>
-              {/* The pilot's link for keys and readers: a narrow list has no room for the name. */}
-              <ZkillLink
-                kind="character"
-                id={kill.victimCharacterId}
-                name={pilot ?? ""}
-                className={styles.picture}
-              >
-                <ReportImage
-                  src={
-                    kill.victimCharacterId === null
-                      ? null
-                      : characterPortraitUrl(kill.victimCharacterId, PICTURE)
-                  }
-                  label={pilot ?? "?"}
-                  alt=""
-                  {...(pilot !== null && { title: pilot })}
-                />
-              </ZkillLink>
-              <span className={styles.names}>
-                <span className={styles["ship-cell"]}>
+    <Text as="div" size="medium">
+      {/* The box whose width decides what there is room for. */}
+      <div className={styles.box}>
+        {/* For the eye: in a row, each link and button says itself what it is. */}
+        <div className={styles.head} aria-hidden="true">
+          {COLUMNS.map((column) => (
+            <span key={column} className={styles[column]}>
+              <Text as="span" size="small" tone="muted">
+                {t(`system.kills.columns.${column}`)}
+              </Text>
+            </span>
+          ))}
+        </div>
+        <ul className={styles.list} aria-label={t("system.kills.heading")}>
+          {kills.map(({ killmailId, victim, pod, attackers, ...kill }) => {
+            const ship = victim.shipName ?? t("report.unknownShip");
+            // A structure or a deployable has no pilot.
+            const noName = t(
+              victim.characterId === null ? "report.noPilot" : "report.unknownPilot",
+            );
+            // As new as the last loss: the pod's, if that went too.
+            const lostAt = pod?.occurredAt ?? kill.occurredAt;
+            const occurredAt = new Date(lostAt);
+            return (
+              <li key={killmailId} className={styles.row}>
+                <ZkillLink
+                  kind="kill"
+                  id={killmailId}
+                  label={t(victim.standing === "friendly" ? "report.lossLink" : "report.killLink", {
+                    pilot: victim.name ?? ship,
+                  })}
+                >
+                  <KillLabel standing={victim.standing} />
+                </ZkillLink>
+                <span className={styles.ship}>
+                  <ZkillLink kind="kill" id={killmailId} className={styles.picture} mouseOnly>
+                    <ReportImage
+                      src={
+                        victim.shipTypeId === null ? null : shipImageUrl(victim.shipTypeId, PICTURE)
+                      }
+                      label={victim.shipName ?? "?"}
+                      alt=""
+                      title={ship}
+                    />
+                  </ZkillLink>
+                  {/* The pilot's link for keys and readers: a narrow list has no room for the name. */}
+                  <ZkillLink
+                    kind="character"
+                    id={victim.characterId}
+                    name={victim.name ?? ""}
+                    className={styles.picture}
+                  >
+                    <ReportImage
+                      src={
+                        victim.characterId === null
+                          ? null
+                          : characterPortraitUrl(victim.characterId, PICTURE)
+                      }
+                      label={victim.name ?? "?"}
+                      alt=""
+                      {...(victim.name !== null && { title: victim.name })}
+                    />
+                  </ZkillLink>
+                  <span className={styles.picture}>
+                    <ShipClassIcon shipClass={shipClass(victim.shipGroupId, victim.shipTypeId)} />
+                  </span>
                   <ZkillLink
                     kind="ship"
-                    id={kill.victimShipTypeId}
+                    id={victim.shipTypeId}
                     name={ship}
                     title={ship}
-                    className={styles.ship}
+                    prominent
+                    className={styles["ship-name"]}
                   >
                     {ship}
                   </ZkillLink>
-                  {kill.pod && <PodMarker pod={kill.pod} />}
+                  {pod && <PodMarker pod={pod} />}
                 </span>
                 <PilotName
-                  name={pilot}
-                  characterId={kill.victimCharacterId}
-                  fallback={t("report.unknownPilot")}
-                  who={{
-                    ticker: kill.victimTicker,
-                    corporationId: kill.victimCorporationId,
-                    corporationName: kill.victimCorporationName,
-                    allianceId: kill.victimAllianceId,
-                    allianceName: kill.victimAllianceName,
-                  }}
-                  title={pilot ?? undefined}
-                  className={styles["pilot-and-tag"]}
-                  nameClassName={styles.pilot}
+                  name={victim.name}
+                  characterId={victim.characterId}
+                  fallback={noName}
+                  who={victim}
+                  title={victim.name ?? undefined}
+                  className={styles.pilot}
+                  nameClassName={styles["pilot-name"]}
                   nameMouseOnly
                 />
-              </span>
-              <span className={styles.attackers} title={attackers}>
-                <span className={styles.picture}>
-                  <ReportImage
-                    src={
-                      kill.attackerShipTypeId === null
-                        ? null
-                        : shipImageUrl(kill.attackerShipTypeId, PICTURE)
-                    }
-                    label={kill.attackerShipName ?? "?"}
-                    alt={attackers}
+                <span className={styles.value}>{isk.format(kill.totalValue)}</span>
+                <span className={styles.age}>
+                  <Text as="span" size="medium" tone="muted">
+                    <time
+                      dateTime={lostAt}
+                      title={t("system.kills.time", { time: eveTime.format(occurredAt) })}
+                    >
+                      {age(i18n.language, now - occurredAt.getTime())}
+                    </time>
+                  </Text>
+                </span>
+                <span className={styles.attackers}>
+                  <KillAttackers
+                    attackers={attackers}
+                    card={card?.id === killmailId ? card.card : "closed"}
+                    canPeek={card?.card !== "pinned"}
+                    onCardChange={(next) => {
+                      // The browser tells of a close late: another card may be open by then.
+                      setOpened((now) =>
+                        next !== "closed"
+                          ? { id: killmailId, card: next }
+                          : now?.id === killmailId
+                            ? null
+                            : now,
+                      );
+                    }}
                   />
                 </span>
-                <span aria-hidden="true">×{number.format(kill.attackerCount)}</span>
-              </span>
-              <span className={styles.value}>{isk.format(kill.totalValue)}</span>
-              <time
-                className={styles.age}
-                dateTime={lostAt}
-                title={t("system.kills.time", { time: eveTime.format(occurredAt) })}
-              >
-                {age(i18n.language, now - occurredAt.getTime())}
-              </time>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </Text>
   );
 }

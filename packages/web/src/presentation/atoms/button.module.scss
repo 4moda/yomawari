@@ -1,6 +1,7 @@
 .normal,
 .primary,
-.danger {
+.danger,
+.quiet {
   box-sizing: border-box;
   display: inline-flex;
   flex-shrink: 0;
@@ -42,6 +43,20 @@
 .danger {
   border-color: var(--color-danger);
   color: var(--color-danger-text);
+}
+
+.quiet {
+  padding: 0 var(--space-2);
+
+  &:not(:hover, [aria-expanded="true"]) {
+    border-color: transparent;
+    background-color: transparent;
+  }
+
+  // Not raised: its text may be in the friends' color, which would be too faint there.
+  &:hover {
+    background-color: var(--color-surface);
+  }
 }
 
 .normal,

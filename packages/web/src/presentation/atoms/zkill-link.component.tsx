@@ -12,6 +12,8 @@ interface ZkillLinkProps {
   label?: string;
   /** A second way to a page that another link beside it leads to: not for keys or readers. */
   mouseOnly?: boolean;
+  /** Looks like a link at once, not only when pointed at. */
+  prominent?: boolean;
   className?: string | undefined;
   title?: string;
   children: ReactNode;
@@ -24,6 +26,7 @@ export function ZkillLink({
   name = "",
   label,
   mouseOnly = false,
+  prominent = false,
   className,
   title,
   children,
@@ -38,7 +41,7 @@ export function ZkillLink({
   }
   return (
     <a
-      className={`${styles.link ?? ""} ${className ?? ""}`}
+      className={`${styles.link ?? ""} ${prominent ? (styles.prominent ?? "") : ""} ${className ?? ""}`}
       href={`https://zkillboard.com/${kind}/${String(id)}/`}
       target="_blank"
       rel="noopener noreferrer"

@@ -8,113 +8,82 @@
   list-style: none;
 }
 
-// One line per kill, in the same columns: each row is a grid of its own, so no width depends on
-// what is in it. Nothing wraps: a long name is cut with an ellipsis.
+// Each row is a grid of its own, so no width depends on what is in it. Nothing wraps: a long name
+// is cut with an ellipsis.
+.head,
 .row {
   display: grid;
-  grid-template-columns: 2rem 32px 32px minmax(0, 1fr) 4.25rem 3.25rem 1.75rem;
+  grid-template-columns: 2.25rem minmax(0, 1.2fr) minmax(0, 1fr) 3.25rem 2rem 13rem;
   align-items: center;
-  column-gap: 6px;
-  border-top: 1px solid var(--color-surface);
-  padding: 2px 0;
+  column-gap: var(--space-2);
   white-space: nowrap;
-
-  // One size of picture.
-  img,
-  .picture > span {
-    display: flex;
-    width: 32px;
-    height: 32px;
-  }
 }
 
+.row {
+  border-top: 1px solid var(--color-line);
+  padding: 2px 0;
+}
+
+.ship,
 .picture {
   display: flex;
-}
-
-// Ship, then pilot and ticker.
-.names {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: baseline;
-  column-gap: 8px;
-  min-width: 0;
-}
-
-.ship-cell {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  min-width: 0;
+  align-items: center;
 }
 
 .ship {
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ship-name {
   overflow: hidden;
   min-width: 0;
   text-overflow: ellipsis;
 }
 
-.ship {
-  color: var(--color-accent);
-  font-weight: 600;
-  text-decoration: underline;
-}
-
-.attackers {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
 .value,
 .age {
-  text-align: right;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 
-.age {
-  color: var(--color-text-muted);
+// The heading over the text of the buttons, which have an edge and a padding.
+.head .attackers {
+  padding-inline-start: calc(var(--space-2) + 1px);
+}
+
+// No room for all the columns: the attackers go below their kill, and say so themselves.
+@container (width < 44rem) {
+  .head {
+    display: none;
+  }
+
+  .row {
+    grid-template-columns: 2.25rem minmax(0, 1.2fr) minmax(0, 1fr) 3.25rem 2rem;
+  }
+
+  .attackers {
+    grid-column: 1 / -1;
+  }
 }
 
 // A phone, or the narrowest map: the pilot's name goes (the portrait and the ticker stay), so that
 // the ship's can be read.
 @container (width < 36rem) {
-  // The numbers close up, to leave the ship its room beside the bracketed ticker.
   .row {
-    grid-template-columns: 2rem 32px 32px minmax(0, 1fr) 4rem 2.75rem 1.75rem;
-    column-gap: 4px;
+    grid-template-columns: 2.25rem minmax(0, 1fr) fit-content(4.75rem) 2.75rem 1.75rem;
+    column-gap: var(--space-1);
   }
 
-  .names {
-    grid-template-columns: minmax(0, 1fr) fit-content(4.75rem);
-    column-gap: 4px;
+  // Let a wide ticker take room from the ship's name, which is cut.
+  .pilot > :last-child {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
-  // Keep the usual slot but let wide tickers take room from the ellipsized ship name.
-  .pilot-and-tag {
-    min-width: 3.5rem;
-
-    > :last-child {
-      flex: 0 1 auto;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-  }
-
-  .pilot {
+  .pilot-name {
     display: none;
-  }
-}
-
-// At the smallest phone widths, reclaim room from images rather than clipping the ticker.
-@container (width < 22rem) {
-  .row {
-    grid-template-columns: 2rem 24px 24px minmax(0, 1fr) 3.5rem 2.75rem 1.75rem;
-
-    img,
-    .picture > span {
-      width: 24px;
-      height: 24px;
-    }
   }
 }

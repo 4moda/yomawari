@@ -1,7 +1,11 @@
 import type { DiplomacyRelation } from "@yomawari/shared/diplomacy";
 import type { UniverseSystem } from "@yomawari/shared/universe";
+import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Heading } from "../atoms/heading.component";
+import { IconButton } from "../atoms/icon-button.component";
 import { SecurityBadge } from "../atoms/security-badge.component";
+import { Text } from "../atoms/text.component";
 import { ZkillLink } from "../atoms/zkill-link.component";
 import { dotlanSystemUrl, zkillboardSystemUrl } from "../../domain/system-links.service";
 import type { SystemMenuActions } from "../hooks/use-game-client.hook";
@@ -64,104 +68,102 @@ export function SystemDock({
   return (
     <section className={styles.dock} aria-label={t("system.heading")}>
       <div className={styles.header}>
-        <div className={styles.summary}>
-          <SystemMenu system={system} actions={menu}>
-            <h2 className={styles.name} tabIndex={menu === undefined ? undefined : 0}>
-              {system.name}{" "}
-              <span title={t("system.security")}>
-                <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />
+        <Text as="div" size="medium">
+          <div className={styles.summary}>
+            <SystemMenu system={system} actions={menu}>
+              <Heading as="h2" size="section" tabIndex={menu === undefined ? undefined : 0}>
+                {system.name}{" "}
+                <span title={t("system.security")}>
+                  <SecurityBadge
+                    securityStatus={system.securityStatus}
+                    band={system.securityBand}
+                  />
+                </span>
+              </Heading>
+            </SystemMenu>
+            {system.regionName !== null && <span>{system.regionName}</span>}
+            {jumps !== null && <span>{t("report.jumps", { count: jumps })}</span>}
+            {sovereignty !== null && (
+              <span>
+                {t(`system.sovereignty.${sovereignty}`)}
+                {holder !== null && (
+                  <>
+                    {" · "}
+                    <ZkillLink kind="alliance" id={holder.allianceId} name={holder.name} prominent>
+                      {holder.name} [{holder.ticker}]
+                    </ZkillLink>
+                  </>
+                )}
               </span>
-            </h2>
-          </SystemMenu>
-          {system.regionName !== null && <span>{system.regionName}</span>}
-          {jumps !== null && <span>{t("report.jumps", { count: jumps })}</span>}
-          {sovereignty !== null && (
-            <span>
-              {t(`system.sovereignty.${sovereignty}`)}
-              {holder !== null && (
-                <>
-                  {" · "}
-                  <ZkillLink
-                    kind="alliance"
-                    id={holder.allianceId}
-                    name={holder.name}
-                    className={styles.link}
-                  >
-                    {holder.name} [{holder.ticker}]
-                  </ZkillLink>
-                </>
-              )}
-            </span>
-          )}
-          {stats.status === "ok" ? (
-            <div className={styles.hour}>
-              <span className={styles.muted}>{t("system.stats.heading")}</span>
-              <dl className={styles.stats}>
-                {STATS.map(([label, field]) => (
-                  <div key={field}>
-                    <dt>{t(`system.stats.${label}`)}</dt>
-                    <dd>{number.format(stats.value[field])}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          ) : (
-            <span className={styles.muted} role={stats.status === "failed" ? "alert" : undefined}>
-              {t(`system.stats.${stats.status}`)}
-            </span>
-          )}
-          {sites.map(([site, href]) => (
-            <a
-              key={site}
-              className={styles.link}
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={t("system.links.label", {
-                system: system.name,
-                site: t(`system.links.${site}`),
-              })}
-            >
-              {t(`system.links.${site}`)}
-            </a>
-          ))}
-        </div>
-        <button
-          type="button"
-          className={styles.close}
-          aria-label={t("system.close")}
-          title={t("system.close")}
-          onClick={onClose}
-        >
-          <span aria-hidden="true">×</span>
-        </button>
+            )}
+            {stats.status === "ok" ? (
+              <div className={styles.hour}>
+                <Text as="span" size="medium" tone="muted">
+                  {t("system.stats.heading")}
+                </Text>
+                <dl className={styles.stats}>
+                  {STATS.map(([label, field]) => (
+                    <div key={field}>
+                      <dt>
+                        <Text as="span" size="medium" tone="muted">
+                          {t(`system.stats.${label}`)}
+                        </Text>
+                      </dt>
+                      <dd>
+                        <Text as="span" size="medium" strong>
+                          {number.format(stats.value[field])}
+                        </Text>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ) : (
+              <Text
+                as="span"
+                size="medium"
+                tone="muted"
+                role={stats.status === "failed" ? "alert" : undefined}
+              >
+                {t(`system.stats.${stats.status}`)}
+              </Text>
+            )}
+            {sites.map(([site, href]) => (
+              <a
+                key={site}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={t("system.links.label", {
+                  system: system.name,
+                  site: t(`system.links.${site}`),
+                })}
+              >
+                {t(`system.links.${site}`)}
+              </a>
+            ))}
+          </div>
+        </Text>
+        <IconButton label={t("system.close")} title={t("system.close")} onClick={onClose}>
+          <X size={16} aria-hidden="true" />
+        </IconButton>
       </div>
 
       <div className={styles.kills}>
         {kills.status !== "ok" ? (
-          <p className={styles.note} role={kills.status === "failed" ? "alert" : undefined}>
-            {t(`system.kills.${kills.status}`)}
-          </p>
+          <Note alert={kills.status === "failed"}>{t(`system.kills.${kills.status}`)}</Note>
         ) : (
           <>
             {/* Above the list: an old or incomplete list must not read as a quiet system. */}
-            {kills.stale === true && (
-              <p className={styles.note} role="alert">
-                {t("system.kills.stale")}
-              </p>
-            )}
+            {kills.stale === true && <Note alert>{t("system.kills.stale")}</Note>}
             {kills.value.missing !== null && (
-              <p className={styles.note} role="status">
-                {t(`system.kills.missing.${kills.value.missing}`)}
-              </p>
+              <Note status>{t(`system.kills.missing.${kills.value.missing}`)}</Note>
             )}
             {kills.value.kills.length > 0 && !kills.value.personalized && (
-              <p className={styles.note} role="status">
-                {t(loggedIn ? "report.contactsMissing" : "feed.loggedOut")}
-              </p>
+              <Note status>{t(loggedIn ? "report.contactsMissing" : "feed.loggedOut")}</Note>
             )}
             {kills.value.kills.length === 0 ? (
-              <p className={styles.note}>{t("system.kills.empty")}</p>
+              <Note>{t("system.kills.empty")}</Note>
             ) : (
               <SystemKillList kills={kills.value.kills} observedAt={kills.value.observedAt} />
             )}
@@ -169,5 +171,21 @@ export function SystemDock({
         )}
       </div>
     </section>
+  );
+}
+
+function Note({
+  alert = false,
+  status = false,
+  children,
+}: {
+  readonly alert?: boolean;
+  readonly status?: boolean;
+  readonly children: string;
+}) {
+  return (
+    <Text size="medium" tone="muted" role={alert ? "alert" : status ? "status" : undefined}>
+      {children}
+    </Text>
   );
 }

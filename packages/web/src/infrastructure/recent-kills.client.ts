@@ -1,14 +1,10 @@
 import { POD_WINDOW_MS } from "@yomawari/shared/domain/activity/pod-merge.service";
-import {
-  resolveRelation,
-  resolveStandingBand,
-} from "@yomawari/shared/domain/diplomacy/standing-resolver.service";
 import type { BrowserRecentKills } from "../application/activity-api.port";
 import type { ReportMinutes } from "@yomawari/shared/settings";
 import { z } from "zod";
 import type { ApiResult } from "../application/api-result.port";
 import { assembleRecentKillsDto } from "../application/recent-kill-assembly.usecase";
-import { loadViewerStanding } from "./system-kills.client";
+import { loadViewerStanding, toKillsViewer } from "./system-kills.client";
 import { latestSchema } from "./latest-snapshot.client";
 
 export { latestSchema } from "./latest-snapshot.client";
@@ -18,19 +14,21 @@ const RECENT_KILLS_TIMEOUT_MS = 10_000;
 
 export function readRecentKills(
   live: z.output<typeof latestSchema>,
-  { characterId, affiliation, lists, personalized }: Awaited<ReturnType<typeof loadViewerStanding>>,
+  viewer: Awaited<ReturnType<typeof loadViewerStanding>>,
   minutes: ReportMinutes,
   serverNow: number,
 ): BrowserRecentKills {
   const cutoff = new Date(serverNow - minutes * 60_000);
   return {
-    ...assembleRecentKillsDto(live.killmails, live.names, live.tickers, cutoff, {
-      characterId: characterId ?? null,
-      relationOf: (who) => resolveRelation(affiliation, lists, who),
-      bandOf: (who) => resolveStandingBand(affiliation, lists, who),
-    }),
+    ...assembleRecentKillsDto(
+      live.killmails,
+      live.names,
+      live.tickers,
+      cutoff,
+      toKillsViewer(viewer),
+    ),
     since: live.coverage.since,
-    personalized,
+    personalized: viewer.personalized,
     observedAt: live.generatedAt,
   };
 }

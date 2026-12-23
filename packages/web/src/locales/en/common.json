@@ -45,11 +45,19 @@
         "recent": "The newest kills may be missing: the live feed is not complete.",
         "older": "Older kills before collection may be missing."
       },
-      "unknownShip": "Unknown ship",
       "time": "{{time}} EVE",
-      "attackers_one": "{{count}} attacker",
-      "attackers_other": "{{count}} attackers",
-      "finalBlow": "{{ship}}: final blow or first listed. {{attackers}}"
+      "columns": {
+        "result": "Result",
+        "ship": "Ship",
+        "pilot": "Pilot",
+        "value": "Value",
+        "age": "Age",
+        "attackers": "Attackers"
+      },
+      "npcs": "NPCs",
+      "attackers": "Attackers ({{count}})",
+      "attackersSummary": "Attackers ({{count}}): {{ships}}",
+      "closeAttackers": "Close the attackers"
     }
   },
   "search": {
