@@ -48,10 +48,10 @@ import styles from "./universe-map.module.scss";
 
 const BANDS = ["high", "low", "null"] as const;
 /**
- * The ring's radius in screen pixels around a 4 px dot. The SCSS sets it from the dot's size
+ * The radius of the selected system's disc in screen pixels. The SCSS sets it from the dot's size
  * (CSS `r`); this attribute is the fallback where CSS `r` does not work.
  */
-const RING_RADIUS = 9;
+const SELECTED_RADIUS = 8;
 
 /** The same empty list every time, so the paths are not made again for nothing. */
 const NO_JUMP_BRIDGES: readonly [number, number][] = [];
@@ -120,10 +120,21 @@ interface UniverseMapProps {
 }
 
 /**
- * The names on the map. Memoized: they are hundreds of elements, and only a move of the map changes
- * them, while the map is drawn again with each answer of the kill reports.
+ * The names on the map. Memoized: they are hundreds of elements, and mostly only a move of the map
+ * changes them, while the map is drawn again with each answer of the kill reports.
  */
-const MapNames = memo(function MapNames({ names }: { names: ReturnType<typeof universeNames> }) {
+const MapNames = memo(function MapNames({
+  names,
+  selected,
+  reported,
+}: {
+  names: ReturnType<typeof universeNames>;
+  /** The system with the disc: its name keeps clear of it. */
+  selected: number | null;
+  /** The systems with a ring of enemies, joined by commas (equal text keeps the memo): likewise. */
+  reported: string;
+}) {
+  const rings = new Set(reported.split(","));
   return (
     // Decorative: the map is one picture, and its label says what it is.
     <g className={`${styles.names ?? ""} ${styles[names.kind] ?? ""}`} aria-hidden="true">
@@ -133,7 +144,12 @@ const MapNames = memo(function MapNames({ names }: { names: ReturnType<typeof un
           {names.kind === "region" ? (
             <text dy="0.3em">{name}</text>
           ) : (
-            <text y={SYSTEM_BASELINE}>{name}</text>
+            <text
+              y={SYSTEM_BASELINE}
+              data-clear={rings.has(String(id)) ? "ring" : id === selected ? "selected" : undefined}
+            >
+              {name}
+            </text>
           )}
         </g>
       ))}
@@ -676,7 +692,7 @@ function UniverseSvg({
                 transform={`translate(${String(ringed.x)} ${String(ringed.y)})`}
                 aria-hidden="true"
               >
-                <circle r={RING_RADIUS} />
+                <circle r={SELECTED_RADIUS} />
               </g>
             )}
             {/* Information layer: under the names, so that system names stay readable. */}
@@ -692,7 +708,14 @@ function UniverseSvg({
                 orbiting={orbiting}
               />
             ))}
-            <MapNames names={names} />
+            <MapNames
+              names={names}
+              selected={selected}
+              reported={markers
+                .filter(({ report, detailed }) => detailed && newestEnemies(report) !== null)
+                .map(({ report }) => report.systemId)
+                .join()}
+            />
             {/* On top, so that nothing hides a pilot of the viewer's. */}
             {marked.map(({ pilot, system, stackIndex }) => (
               <PilotMarker

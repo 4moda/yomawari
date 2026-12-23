@@ -1,13 +1,14 @@
+import { CLOSE_ZOOM } from "./map-input.service";
 import { type MapView, MAX_ZOOM } from "./universe-names.service";
 
 /**
  * The diameter of a system's dot on the universe map at zoom `k`, in screen pixels (ADR 0008):
- * 2 px far out, so crowded regions do not merge into blobs; 4 px from about 3x; and from about 22x
- * growing with the zoom, to 10 px at the maximum (54x), so a dot stays easy to hit.
+ * 2 px far out, so crowded regions do not merge into blobs; 4 px from about 3x; and from about 14x
+ * growing with the zoom, to 7 px at 24x and 10 px at the maximum (54x).
  */
 export function dotSize(k: number): number {
   const near = Math.min(Math.max(2, 1.25 * k), 4);
-  return Math.max(near, (10 * k) / MAX_ZOOM);
+  return Math.max(near, Math.min(7, (7 * k) / CLOSE_ZOOM), (10 * k) / MAX_ZOOM);
 }
 
 /**

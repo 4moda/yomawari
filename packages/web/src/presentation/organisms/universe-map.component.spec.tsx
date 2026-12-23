@@ -178,7 +178,7 @@ describe("UniverseMap", () => {
     expect(ring()?.getAttribute("aria-hidden")).toBe("true");
     expect(ring()?.getAttribute("class")).toMatch(/ring/); // counter-scaled (SCSS)
     // Sized from the dot by CSS `r`; the attribute is the fallback.
-    expect(svg.querySelector("circle")?.getAttribute("r")).toBe("9");
+    expect(svg.querySelector("circle")?.getAttribute("r")).toBe("8");
     // Order in the layer: gates, three bands of dots, the ring, the names.
     expect([...layer.children].indexOf(ring() as Element)).toBe(4);
 
