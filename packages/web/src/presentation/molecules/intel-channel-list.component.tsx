@@ -1,6 +1,7 @@
 import { INTEL_CHANNEL_MAX_LENGTH, INTEL_CHANNELS_MAX } from "@yomawari/shared/settings";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { Bubble } from "../atoms/bubble.component";
 import { Button } from "../atoms/button.component";
 import { Input } from "../atoms/field.component";
 import { Heading } from "../atoms/heading.component";
@@ -34,6 +35,8 @@ interface IntelChannelListProps {
   readonly inputRef?: RefObject<HTMLInputElement | null>;
   /** Recent channels found in the permitted log folder; null while there is no listing. */
   readonly found?: readonly string[] | null;
+  /** Points at the input while there is no channel yet: the next step of the first setup. */
+  readonly guided?: boolean;
   readonly onDraftChange: (draft: string) => void;
   readonly onErrorChange: (error: IntelChannelError | null) => void;
   readonly onChange: (channels: readonly string[]) => void;
@@ -53,6 +56,7 @@ export function IntelChannelList({
   error,
   inputRef,
   found = null,
+  guided = false,
   onDraftChange,
   onErrorChange,
   onChange,
@@ -243,6 +247,11 @@ export function IntelChannelList({
           {t("settings.channels.add")}
         </Button>
       </div>
+      {guided && channels.length === 0 && draft === "" && error === null && (
+        <Bubble tone="normal">
+          <Text size="medium">{t("guide.nextChannel")}</Text>
+        </Bubble>
+      )}
       {error !== null && (
         <Text id={errorId} role="alert" tone="danger">
           {errorMessage(error)}

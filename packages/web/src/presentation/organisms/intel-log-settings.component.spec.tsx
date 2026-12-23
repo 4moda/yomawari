@@ -7,7 +7,14 @@ const logs = vi.hoisted((): { value: unknown } => ({ value: null }));
 vi.mock("../providers/intel-logs.provider", () => ({ useIntelLogs: () => logs.value }));
 
 const chooseFolder = vi.fn(() => Promise.resolve());
-const state = { supported: true, folder: null, needsPermission: false, report: null, chooseFolder };
+const state = {
+  supported: true,
+  folder: null,
+  folderReady: true,
+  needsPermission: false,
+  report: null,
+  chooseFolder,
+};
 
 function show(value: object) {
   logs.value = value;
@@ -23,10 +30,17 @@ describe("IntelLogSettings", () => {
     expect(chooseFolder).toHaveBeenCalledOnce();
   });
 
+  it("points at the button until a folder is chosen", () => {
+    show(state);
+
+    expect(screen.getByRole("status").textContent).toBe("Start here: choose the folder.");
+  });
+
   it("names the chosen folder", () => {
     show({ ...state, folder: { name: "Chatlogs" } });
 
     expect(screen.getByText("Folder: Chatlogs")).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("points at the button when files cannot be read, once", () => {
