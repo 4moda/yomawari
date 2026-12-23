@@ -29,6 +29,14 @@ describe("JumpBridgesApiClient", () => {
     });
   });
 
+  it("keeps whether a sync is due", async () => {
+    const body = { ...sample, syncDue: true };
+    expect(await new JumpBridgesApiClient(answering(200, body)).get(90000001)).toEqual({
+      kind: "ok",
+      value: body,
+    });
+  });
+
   it.each([
     ["unauthorized", 401, "unauthorized", "Login required"],
     ["internal", 500, "internal", "Oops"],

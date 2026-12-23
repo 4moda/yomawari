@@ -7,6 +7,7 @@ import {
   createJumpBridgeSet,
   emptyJumpBridgeSet,
   type JumpBridgePair,
+  type JumpBridgeSet,
 } from "@yomawari/shared/domain/cartography/jump-bridge-set.entity";
 import type { Connection } from "@yomawari/shared/domain/cartography/connection.value";
 import {
@@ -25,10 +26,9 @@ export class JumpBridgesUseCase {
   ) {}
 
   /** The character's saved jump bridges (empty when unsaved). Does not load the star map. */
-  async getForCharacter(characterId: CharacterId): Promise<readonly Connection[]> {
+  async getForCharacter(characterId: CharacterId): Promise<JumpBridgeSet> {
     const ownerId = ownerIdForCharacter(characterId);
-    const set = (await this.repository.get(ownerId)) ?? emptyJumpBridgeSet(ownerId);
-    return set.bridges;
+    return (await this.repository.get(ownerId)) ?? emptyJumpBridgeSet(ownerId);
   }
 
   /** Validates, saves, and returns the character's jump bridges. */

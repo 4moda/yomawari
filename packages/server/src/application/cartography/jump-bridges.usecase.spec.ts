@@ -70,7 +70,7 @@ describe("JumpBridgesUseCase", () => {
   it("returns empty lists for an unsaved character", async () => {
     const useCase = new JumpBridgesUseCase(fakeRepo().repo, graphs);
 
-    expect(await useCase.getForCharacter(pilotA)).toEqual([]);
+    expect((await useCase.getForCharacter(pilotA)).bridges).toEqual([]);
   });
 
   it("validates, saves, and isolates jump bridges per character", async () => {
@@ -93,8 +93,8 @@ describe("JumpBridgesUseCase", () => {
         kind: "jumpBridge",
       },
     ]);
-    expect(await useCase.getForCharacter(pilotA)).toEqual(saved);
-    expect(await useCase.getForCharacter(pilotB)).toEqual([]);
+    expect((await useCase.getForCharacter(pilotA)).bridges).toEqual(saved);
+    expect((await useCase.getForCharacter(pilotB)).bridges).toEqual([]);
   });
 
   it("reads the saved bridges without the star map", async () => {
@@ -104,7 +104,9 @@ describe("JumpBridgesUseCase", () => {
     ]);
     const load = vi.fn(() => Promise.reject(new Error("not needed")));
 
-    expect(await new JumpBridgesUseCase(repo, { load }).getForCharacter(pilotA)).toEqual(saved);
+    expect((await new JumpBridgesUseCase(repo, { load }).getForCharacter(pilotA)).bridges).toEqual(
+      saved,
+    );
     expect(load).not.toHaveBeenCalled();
   });
 

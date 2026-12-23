@@ -492,6 +492,9 @@ components:
           type: array
           maxItems: 200
           items: { $ref: "#/components/schemas/Connection" }
+        syncDue:
+          type: boolean
+          description: Only in the GET response. True when the last successful sync is at least an hour old, or there was none
     Connection:
       x-group: value
       x-domain: packages/shared/src/domain/cartography/connection.value.ts

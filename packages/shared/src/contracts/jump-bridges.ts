@@ -44,6 +44,8 @@ export interface JumpBridgeDto {
 /** Body of `GET /api/v1/characters/:characterId/jump-bridges` and successful `PUT`. */
 export interface JumpBridgesResponse {
   readonly bridges: readonly JumpBridgeDto[];
+  /** Only in the `GET` answer: whether the client should ask for a sync now. */
+  readonly syncDue?: boolean;
 }
 
 /** One Ansiblex pair supplied in `PUT`; order of `from` and `to` does not matter. */

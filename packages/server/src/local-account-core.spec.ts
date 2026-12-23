@@ -308,7 +308,7 @@ describe("explicit local account HTTP host", () => {
       });
       expect((await request(locationPath(A), { headers })).status).toBe(403);
       expect(await (await request(settingsPath(B), { headers })).json()).toEqual(shared);
-      expect(await (await request(jumpBridgesPath(B), { headers })).json()).toEqual({
+      expect(await (await request(jumpBridgesPath(B), { headers })).json()).toMatchObject({
         bridges: [],
       });
 
