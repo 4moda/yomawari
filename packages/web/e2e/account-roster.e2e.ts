@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { logIn } from "./support/log-in";
 import { logOut } from "./support/log-out";
 
 const switchPath = "/api/v1/sessions/current/active-character";
@@ -113,6 +114,10 @@ test("default header logs in and out without exposing or fetching a roster", asy
     )
       rosterRequests.push(request.method());
   });
+  // The login below shows the map only to a pilot who accepted the terms, which the server keeps
+  // between tests: accept them here, not to depend on which tests ran before.
+  await logIn(page);
+  await page.context().clearCookies();
   await page.goto("/");
   const login = page.getByRole("link", { name: /log in/i });
   await login.click();

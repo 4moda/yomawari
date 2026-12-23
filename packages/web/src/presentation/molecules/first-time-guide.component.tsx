@@ -1,11 +1,10 @@
-import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { LinkButton } from "../atoms/button.component";
+import { StepList } from "../atoms/step-list.component";
 import { Text } from "../atoms/text.component";
 import { useGuideClosed } from "../hooks/use-guide-closed.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { useIntelLogs } from "../providers/intel-logs.provider";
-import styles from "./first-time-guide.module.scss";
 import { SettingsBubble } from "./settings-bubble.component";
 
 interface FirstTimeGuideProps {
@@ -32,18 +31,7 @@ export function FirstTimeGuide({ channels }: FirstTimeGuideProps) {
       </Text>
       {supported && (
         <>
-          <ol className={styles.steps}>
-            {steps.map(({ text, done }, index) => (
-              <li key={text} className={styles.step} data-done={done}>
-                <span className={styles.mark}>
-                  {done ? <Check size={14} role="img" aria-label={t("guide.done")} /> : index + 1}
-                </span>
-                <Text as="span" tone={done ? "muted" : "normal"}>
-                  {text}
-                </Text>
-              </li>
-            ))}
-          </ol>
+          <StepList steps={steps} />
           <Text size="small" tone="muted">
             {t("guide.logging")}
           </Text>
