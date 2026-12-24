@@ -31,6 +31,27 @@ test("opening and reopening settings uses the map's signed-in session", async ({
   await expect(settings).toHaveCount(0);
 });
 
+test("settings open at once while the server is asked again", async ({ page }) => {
+  await page.goto("/");
+  const banner = page.getByRole("banner");
+  await expect(banner).toContainText("Test Pilot");
+  // The map has read them.
+  await page.waitForLoadState("networkidle");
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/v1/characters/*/settings", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const asked = page.waitForRequest("**/api/v1/characters/*/settings");
+  await banner.getByRole("link", { name: "Settings" }).click();
+  await asked;
+
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog.getByLabel("Add an intel channel")).toBeVisible();
+  answer();
+});
+
 test("the settings dialog edits and saves settings over the map (server mocked)", async ({
   page,
 }) => {
