@@ -161,6 +161,8 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
     corporationId: 98000001,
     allianceId: 99000002,
   }));
+  // A loss to NPCs alone would not be listed.
+  const lossesBy = friends.slice(0, 1).map((pilot) => ({ ...pilot, characterId: 90 }));
   const caughtTime = ago(7 * 60);
   const caught: FileKillmail = {
     id: 1,
@@ -181,7 +183,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   };
   await page.route("**/killmails/v1/latest.json", (route) =>
     route.fulfill({
-      json: latestFile(kills, { extraKills: [caught] }),
+      json: latestFile(kills, { extraKills: [caught], lossesBy }),
     }),
   );
 
@@ -202,7 +204,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
 
   // A system that was not in the answer before lights up.
   kills = [report(30000140, nobody, side(60, [27], 30)), jita, fleet];
-  send(latestFile(kills), 30000140);
+  send(latestFile(kills, { lossesBy }), 30000140);
   await expect(rows).toHaveText(["Jita", "Maurasi", "New Caldari"]);
   await expect(feed.locator("li[data-fresh]")).toHaveCount(1);
   await expect
@@ -267,7 +269,7 @@ test("the feed lists the reports, filters them and takes the map to a clicked on
   await feed.getByRole("combobox", { name: "Distance" }).selectOption("1");
   const amarr = report(30002187, nobody, side(80, [27], 30));
   await page.route("**/killmails/v1/latest.json", (route) =>
-    route.fulfill({ json: latestFile([jita, amarr]) }),
+    route.fulfill({ json: latestFile([jita, amarr], { lossesBy }) }),
   );
   let release = () => {};
   const location = new Promise<void>((resolve) => {

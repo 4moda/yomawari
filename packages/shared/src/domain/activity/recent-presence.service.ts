@@ -1,5 +1,6 @@
 import type { SystemId } from "../shared-kernel/system-id.value";
 import { isCapsule, type Killmail, type KillmailParticipant } from "./killmail.entity";
+import { mergePods } from "./pod-merge.service";
 
 /** A player where last seen, with the ship seen there (null: unknown). */
 export interface SeenPlayer {
@@ -15,7 +16,7 @@ export interface SeenPlayer {
 /** What recent killmails say about one system. */
 export interface SystemPresence {
   readonly systemId: SystemId;
-  /** The newest kill with a player attacker, else the newest. */
+  /** The newest kill here. It and the count leave out what only NPCs did. */
   readonly kill: Killmail;
   readonly killCount: number;
   readonly newestKillAt: Date;
@@ -36,6 +37,8 @@ interface Seen {
   player: SeenPlayer;
   readonly systemId: SystemId;
   readonly attacked: boolean;
+  /** The kill of their latest appearance; `player.killmailId` can name the ship before a pod. */
+  readonly latestKillId: number;
 }
 
 /**
@@ -43,12 +46,14 @@ interface Seen {
  * one system only, the one of their latest appearance by kill time, and as what they were then:
  * an attacker or a loss. At the same time, an attack counts. A loss of a capsule shows the ship
  * lost before it in that system, when the window holds it. Systems where no player was last seen
- * are left out; the system with the newest kill comes first. NPCs are not players.
+ * are left out; the system with the newest kill comes first. NPCs are not players, and a loss to
+ * NPCs alone only takes the player away from where they were: it is not shown.
  */
 export function recentPresence(kills: readonly Killmail[]): SystemPresence[] {
   const newestFirst = [...kills].sort(
     (a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || b.id - a.id,
   );
+  const byPlayers = killsByPlayers(kills);
   const appearances = newestFirst
     .flatMap((kill): Appearance[] => [
       ...kill.attackers.map((who) => ({ who, kill, attacked: true })),
@@ -80,6 +85,7 @@ export function recentPresence(kills: readonly Killmail[]): SystemPresence[] {
         },
         systemId: kill.systemId,
         attacked,
+        latestKillId: kill.id,
       });
       if (!attacked && isCapsule(who)) podOnly.add(characterId);
     } else if (
@@ -103,12 +109,12 @@ export function recentPresence(kills: readonly Killmail[]): SystemPresence[] {
   }
 
   const bySystem = new Map<SystemId, Killmail[]>();
-  for (const kill of newestFirst) {
+  for (const kill of newestFirst.filter(({ id }) => byPlayers.has(id))) {
     const group = bySystem.get(kill.systemId);
     if (group === undefined) bySystem.set(kill.systemId, [kill]);
     else group.push(kill);
   }
-  const all = [...seen.values()];
+  const all = [...seen.values()].filter(({ latestKillId }) => byPlayers.has(latestKillId));
   return [...bySystem].flatMap(([systemId, group]) => {
     const here = all.filter((entry) => entry.systemId === systemId);
     const [newest] = group;
@@ -117,7 +123,7 @@ export function recentPresence(kills: readonly Killmail[]): SystemPresence[] {
     return [
       {
         systemId,
-        kill: group.find(hasPlayerAttacker) ?? newest,
+        kill: newest,
         killCount: group.length,
         newestKillAt: newest.occurredAt,
         attackers: here.filter((entry) => entry.attacked).map((entry) => entry.player),
@@ -128,5 +134,11 @@ export function recentPresence(kills: readonly Killmail[]): SystemPresence[] {
   });
 }
 
-const hasPlayerAttacker = ({ attackers }: Killmail): boolean =>
-  attackers.some(({ characterId }) => characterId !== null);
+/** The ids of the kills that a player took part in. A ship and its pod count as one kill. */
+function killsByPlayers(kills: readonly Killmail[]): ReadonlySet<number> {
+  return new Set(
+    mergePods(kills)
+      .filter(({ attackers }) => attackers.some(({ characterId }) => characterId !== null))
+      .flatMap(({ id, pod }) => (pod === null ? [id] : [id, pod.killmailId])),
+  );
+}

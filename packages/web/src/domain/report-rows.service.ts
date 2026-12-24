@@ -54,7 +54,7 @@ const SHORT_ENEMIES = 3;
 
 /**
  * The enemies among those who did a kill: how many, their ships, and the first `max` to list.
- * Null when there are none (only friends, or only NPCs).
+ * Null when there are none (only friends).
  */
 export function enemyAttackers(
   { count, friendlyCount, ships, pilots }: Attackers,
@@ -66,7 +66,7 @@ export function enemyAttackers(
 
 /**
  * Who is listed above a system's kills, each once: the enemies last seen there. When all of them
- * were seen elsewhere since, those who did the newest kill; null when only friends or NPCs did them.
+ * were seen elsewhere since, those who did the newest kill; null when only friends did them.
  */
 export function enemiesAbove(
   present: Side | null | undefined,

@@ -30,16 +30,19 @@ test("the universe map marks enemies seen and enemy losses (server mocked)", asy
   );
   await page.route("**/killmails/v1/latest.json", (route) =>
     route.fulfill({
-      json: latestFile([
-        // Jita: three new enemies and a loss.
-        report(30000142, side(10, [25, 26, 27], 90), side(20, [25], 150)),
-        // Perimeter: eight a while ago, shown as a number.
-        report(30000144, side(30, [25, 25, 25, 26, 26, 26, 27, 27], 6 * 60 + 30), nobody),
-        // New Caldari: a stale one, standing still.
-        report(30000145, side(50, [26], 8 * 60 + 40), nobody),
-        // Maurasi: only a loss.
-        report(30000140, nobody, side(60, [27], 4 * 60 + 30)),
-      ]),
+      json: latestFile(
+        [
+          // Jita: three new enemies and a loss.
+          report(30000142, side(10, [25, 26, 27], 90), side(20, [25], 150)),
+          // Perimeter: eight a while ago, shown as a number.
+          report(30000144, side(30, [25, 25, 25, 26, 26, 26, 27, 27], 6 * 60 + 30), nobody),
+          // New Caldari: a stale one, standing still.
+          report(30000145, side(50, [26], 8 * 60 + 40), nobody),
+          // Maurasi: only a loss, to one who is in Jita since.
+          report(30000140, nobody, side(60, [27], 4 * 60 + 30)),
+        ],
+        { lossesBy: side(10, [25], 0).pilots },
+      ),
     }),
   );
 

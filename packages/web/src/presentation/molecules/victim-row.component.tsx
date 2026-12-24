@@ -13,7 +13,7 @@ import styles from "./victim-row.module.scss";
 
 interface VictimRowProps {
   kill: KillRecord;
-  /** What the rows above do not say of who did it: "by NPCs". */
+  /** What the rows above do not say of who did it: "by 14 friends". */
   by?: ReactNode;
 }
 
