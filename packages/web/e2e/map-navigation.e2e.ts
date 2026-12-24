@@ -51,6 +51,10 @@ test("the universe map draws the whole universe and zooms with the buttons", asy
 
   await page.getByRole("button", { name: "Show the whole map" }).click();
   await expect(layer).toHaveAttribute("transform", /scale\(1\)$/);
+  await page.getByRole("button", { name: "Reset zoom" }).click();
+  await expect(layer).toHaveAttribute("transform", /scale\(24\)$/);
+  await page.getByRole("button", { name: "Show the whole map" }).click();
+  await expect(layer).toHaveAttribute("transform", /scale\(1\)$/);
   // Eight presses reach about 25.6x.
   for (let i = 0; i < 8; i++) await zoomIn.click();
   await expect(layer).toHaveAttribute("transform", /scale\(25\.62890625\)$/);
