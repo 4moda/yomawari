@@ -18,10 +18,13 @@ export interface UseSettingsResult {
   readonly change: (fields: Partial<SettingsDto>) => Promise<void>;
 }
 
-/** The logged-in character's settings, read afresh, for changing them one by one. */
+/**
+ * The logged-in character's settings, read afresh, for changing them one by one. Until the answer
+ * comes, and when it fails, the settings that the page already uses are shown.
+ */
 export function useSettings(): UseSettingsResult {
   const api = useSettingsApi();
-  const { owner, isCurrent } = useSavedSettings();
+  const { owner, current: known, isCurrent } = useSavedSettings();
   const { pending, change: save } = useChangeSettings();
   const key = owner?.key;
   const characterId = owner?.characterId;
@@ -43,11 +46,15 @@ export function useSettings(): UseSettingsResult {
       .then((result) => {
         if (generation.current !== current || !isCurrent(key)) return;
         if (result?.kind === "ok") {
-          setLoaded({ key, state: { status: "ok", value: result.value } });
+          const read = { key, state: { status: "ok", value: result.value } } as const;
+          // A change saved in the meantime is newer than this answer.
+          setLoaded((previous) => (previous?.key === key ? previous : read));
         } else if (result?.code === "unauthorized") {
           setLoaded({ key, state: { status: "unauthorized" } });
         } else {
-          setLoaded({ key, state: { status: "failed" } });
+          setLoaded((previous) =>
+            previous?.key === key ? previous : { key, state: { status: "failed" } },
+          );
         }
       });
     return () => {
@@ -79,16 +86,17 @@ export function useSettings(): UseSettingsResult {
     [key, save],
   );
 
+  const read: SettingsState =
+    loaded !== null && loaded.key === key ? loaded.state : { status: "loading" };
+  const value = read.status === "ok" ? read.value : read.status === "unauthorized" ? null : known;
   const state: SettingsState =
     owner === undefined
       ? { status: "loading" }
       : owner === null
         ? { status: "unauthorized" }
-        : loaded !== null && loaded.key === owner.key
-          ? loaded.state.status === "ok"
-            ? { status: "ok", value: { ...loaded.state.value, ...pending } }
-            : loaded.state
-          : { status: "loading" };
+        : value !== null
+          ? { status: "ok", value: { ...value, ...pending } }
+          : read;
 
   return { state, saved, reload, change };
 }

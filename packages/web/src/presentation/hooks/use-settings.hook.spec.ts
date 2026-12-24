@@ -7,6 +7,7 @@ import { AuthApiProvider } from "../providers/auth-api.provider";
 import type { ApiResult } from "../../application/api-result.port";
 import type { SettingsApi } from "../../application/settings-api.port";
 import { SettingsApiProvider, useSavedSettings } from "../providers/settings-api.provider";
+import { useCurrentSettings } from "./use-current-settings.hook";
 import { useSettings } from "./use-settings.hook";
 
 const initial: SettingsDto = {
@@ -48,16 +49,21 @@ function authFor(createdAt: string): AuthApi {
   };
 }
 
-function render(api: SettingsApi) {
+/** With `page`, the page behind the dialog reads the settings too, with the first GET. */
+function render(api: SettingsApi, page = false) {
   let auth = authFor("2026-12-08T12:00:00.000Z");
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(AuthApiProvider, {
       api: auth,
       children: createElement(SettingsApiProvider, { api, children }),
     });
-  const view = renderHook(() => ({ ...useSettings(), published: useSavedSettings().saved }), {
-    wrapper,
-  });
+  const view = renderHook(
+    () => {
+      useCurrentSettings(page);
+      return { ...useSettings(), published: useSavedSettings().saved };
+    },
+    { wrapper },
+  );
   return {
     ...view,
     newSession: () => {
@@ -79,6 +85,60 @@ describe("useSettings", () => {
       expect(result.current.state).toEqual({ status: "ok", value: initial });
     });
     expect(result.current.saved).toBeNull();
+  });
+
+  describe("while the page already has the settings", () => {
+    const second = () => {
+      let answer: (value: ApiResult<SettingsDto>) => void = () => undefined;
+      const get = vi
+        .fn<SettingsApi["get"]>()
+        .mockResolvedValue({ kind: "ok", value: initial })
+        .mockResolvedValueOnce({ kind: "ok", value: initial })
+        .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      const update: SettingsApi["update"] = (_id, value) => Promise.resolve({ kind: "ok", value });
+      const view = render({ get, update }, true);
+      const finish = (value: ApiResult<SettingsDto>) =>
+        act(async () => {
+          answer(value);
+          await Promise.resolve();
+        });
+      return { ...view, finish };
+    };
+    const shows = async ({ result }: ReturnType<typeof second>) => {
+      await waitFor(() => {
+        expect(result.current.state).toEqual({ status: "ok", value: initial });
+      });
+    };
+
+    it("shows them at once, and then what the server answers", async () => {
+      const view = second();
+      await shows(view);
+      await view.finish({ kind: "ok", value: updated });
+      expect(view.result.current.state).toEqual({ status: "ok", value: updated });
+    });
+
+    it("keeps them when the server cannot answer, but not without a session", async () => {
+      const failed = second();
+      await shows(failed);
+      await failed.finish({ kind: "error", code: "unavailable" });
+      await shows(failed);
+
+      const loggedOut = second();
+      await shows(loggedOut);
+      await loggedOut.finish({ kind: "error", code: "unauthorized" });
+      expect(loggedOut.result.current.state).toEqual({ status: "unauthorized" });
+    });
+
+    it("does not let a late answer undo a saved change", async () => {
+      const view = second();
+      await shows(view);
+      await act(() => view.result.current.change({ watchRange: 5 }));
+      await view.finish({ kind: "ok", value: initial });
+      expect(view.result.current.state).toEqual({
+        status: "ok",
+        value: { ...initial, watchRange: 5 },
+      });
+    });
   });
 
   it("reports unauthorized when GET returns 401", async () => {
