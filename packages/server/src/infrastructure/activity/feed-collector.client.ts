@@ -42,7 +42,11 @@ export interface FeedDependencies {
 }
 
 /** One writer, no upstream read until the previously accepted files/notifications are durable. */
-export async function collectFeed(deps: FeedDependencies, context: FeedContext) {
+export async function collectFeed(
+  deps: FeedDependencies,
+  context: FeedContext,
+  schedulerExecutionId?: string,
+) {
   const generations = new FeedGenerationRepository(deps.objects);
   const publication = new FeedPublication(deps.checkpoints, generations, {
     async publish(batch) {
@@ -60,6 +64,7 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
   const events: { named: NamedKillmail; replay: boolean }[] = [];
   let failure: unknown;
   let publishedCursor: number | undefined;
+  let notifications: { id: string; body: string }[] = [];
   const invocation: {
     status: "pending" | "deferred" | "unavailable" | "collected" | "failed" | "rate_limited";
   } = { status: "failed" };
@@ -133,12 +138,17 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
     const id = randomUUID();
     const history = state.historyWrittenSince(startedAt);
     const latest = state.latestKillmails(Date.now());
-    const notifications = [false, true].flatMap((replay) => {
+    notifications = [false, true].flatMap((replay) => {
       const named = events.filter((event) => event.replay === replay).map((event) => event.named);
       return named.length ? [notification(named, replay)] : [];
     });
     // Exactly one staged checkpoint per invocation, never one full snapshot per upstream read.
-    await generations.stage(id, state, history, notifications);
+    await generations.stage(
+      id,
+      state,
+      history,
+      notifications.map(({ body }) => body),
+    );
     if (latest !== null)
       await deps.objects.stage(id, { kind: "latest" }, gzipSync(JSON.stringify(latest)));
     if (
@@ -173,6 +183,9 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
     );
     const record = {
       event: "feed_collection",
+      schedulerExecutionId,
+      // Fanout logs the same IDs. A pending notification is sent by a later run.
+      notificationIds: notifications.map(({ id }) => id),
       status: invocation.status,
       elapsedMs: now - invocationStartedAt,
       reads: actualReads,
@@ -193,7 +206,7 @@ export async function collectFeed(deps: FeedDependencies, context: FeedContext) 
   }
 }
 
-function notification(entries: NamedKillmail[], replay: boolean): string {
+function notification(entries: NamedKillmail[], replay: boolean): { id: string; body: string } {
   const envelope = {
     v: 1,
     type: "killmail.observed",
@@ -222,5 +235,5 @@ function notification(entries: NamedKillmail[], replay: boolean): string {
     }));
     body = JSON.stringify({ ...envelope, killmails: [], names: {}, tickers: {}, omitted });
   }
-  return body;
+  return { id: envelope.id, body };
 }

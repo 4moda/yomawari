@@ -69,7 +69,13 @@ dev / prd の Lambda は標準の JSON ログを使います。アプリケー�
 - WARN: 復旧可能な失敗、バックオフ、機能の縮退。
 - ERROR: 処理の失敗、HTTP 5xx、Lambda 実行の失敗。
 
-Lambda が付ける `timestamp`、`level`、`requestId`（Lambda の実行 ID）で START / REPORT と対応付けます。API と WebSocket の診断イベントは、API Gateway が付けたリクエスト ID も `message.apiGatewayRequestId` に記録します。本文・Cookie・トークン・個人を識別できる値・例外の生メッセージは診断イベントに入れず、固定のイベント名、段階、理由、数値のステータスと集計だけにします。
+Lambda が付ける `timestamp`、`level`、`requestId`（Lambda の実行 ID）で START / REPORT と対応付けます。API と WebSocket の診断イベントは、API Gateway が付けたリクエスト ID も `message.apiGatewayRequestId` に記録します。定期実行と通知は、次の ID（すべて `message.` の下）でつなぎます。
+
+- `schedulerExecutionId`: EventBridge Scheduler の実行 ID。Feed と static-data の結果のログに入ります。
+- `notificationId`: Feed が通知の本文に付ける ID。Feed のログでは `notificationIds`（その回に作った通知、最大 2 つ）です。SNS・SQS を通っても、再試行や分割をしても変わりません。
+- `messageId` と `receiveCount`: SQS のメッセージ ID と受信回数。再試行では ID が同じで回数が増え、分割すると新しい ID になります。
+
+本文・Cookie・トークン・個人を識別できる値・例外の生メッセージは診断イベントに入れず、固定のイベント名、段階、理由、数値のステータスと集計だけにします。
 
 CloudWatch Logs Insights の例:
 

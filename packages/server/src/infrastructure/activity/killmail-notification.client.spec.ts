@@ -30,14 +30,15 @@ const frame = {
 };
 describe("raw feed notification projection", () => {
   it("only carries known public fields even inside a killmail", () => {
-    const bytes = decodeFanoutNotification(
+    const notification = decodeFanoutNotification(
       JSON.stringify({
         ...frame,
         privateContext: "extra",
         killmails: [{ ...kill, extra: "private" }],
       }),
     );
-    expect(JSON.parse(Buffer.from(bytes ?? []).toString())).toEqual(frame);
+    expect(notification?.id).toBe(frame.id);
+    expect(JSON.parse(Buffer.from(notification?.bytes ?? []).toString())).toEqual(frame);
   });
   it("ignores unknown v1 types and rejects malformed, oversize and mixed-cursor records", () => {
     expect(decodeFanoutNotification(JSON.stringify({ ...frame, type: "other" }))).toBeNull();

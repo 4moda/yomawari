@@ -45,7 +45,7 @@ export const systemHistorySchema = frame
   .extend({ systemId: id, updatedAt: instant });
 
 /** Raw SNS message delivery: only reserialize known public fields, never forward the queue body. */
-export function decodeFanoutNotification(body: string): Uint8Array | null {
+export function decodeFanoutNotification(body: string): { id: string; bytes: Uint8Array } | null {
   if (Buffer.byteLength(body) > 30_000) throw new Error("Oversize notification");
   const value: unknown = JSON.parse(body);
   const header = z.object({ v: z.literal(1), type: z.string() }).parse(value);
@@ -56,5 +56,5 @@ export function decodeFanoutNotification(body: string): Uint8Array | null {
     throw new Error("Mixed publication cursors");
   const bytes = Buffer.from(JSON.stringify(parsed));
   if (bytes.byteLength > 30_000) throw new Error("Oversize notification");
-  return bytes;
+  return { id: parsed.id, bytes };
 }

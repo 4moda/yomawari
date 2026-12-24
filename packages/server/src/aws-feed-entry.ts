@@ -1,3 +1,4 @@
+import { schedulerExecutionId } from "./utils/logger";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { S3Client } from "@aws-sdk/client-s3";
 import { PublishCommand, SNSClient, type PublishCommandOutput } from "@aws-sdk/client-sns";
@@ -43,7 +44,7 @@ export function createFeedLambdaHandler(
     sns: new SNSClient({ region, maxAttempts: 1 }),
   }),
 ) {
-  return async (_event: unknown, context: FeedContext) => {
+  return async (event: unknown, context: FeedContext) => {
     const phase = env["YOMAWARI_PHASE"];
     const region = env["AWS_REGION"];
     const interval = env["YOMAWARI_FEED_INTERVAL_MINUTES"] ?? "";
@@ -101,6 +102,7 @@ export function createFeedLambdaHandler(
           breakMs: (Number(interval) + 2) * 60_000,
         },
         context,
+        schedulerExecutionId(event),
       );
     } finally {
       deadline.abort();

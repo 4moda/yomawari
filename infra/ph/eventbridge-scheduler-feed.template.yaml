@@ -38,6 +38,8 @@ Resources:
           Fn::Sub: arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-feed:live
         RoleArn:
           Fn::Sub: arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-feed-scheduler-role
+        # The Lambda only logs this ID.
+        Input: '{"schedulerExecutionId":"<aws.scheduler.execution-id>"}'
         RetryPolicy:
           MaximumEventAgeInSeconds: 60
           MaximumRetryAttempts: 0

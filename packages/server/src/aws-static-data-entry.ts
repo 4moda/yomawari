@@ -1,4 +1,4 @@
-import { log } from "./utils/logger";
+import { log, schedulerExecutionId } from "./utils/logger";
 import { S3Client } from "@aws-sdk/client-s3";
 import { GetSystemActivityUseCase } from "./application/activity/get-system-activity.usecase";
 import { GetSovereigntyFileUseCase } from "./application/diplomacy/get-sovereignty-file.usecase";
@@ -81,6 +81,7 @@ export function createStaticDataLambdaHandler(
     const job = typeof name === "string" && Object.hasOwn(JOBS, name) ? JOBS[name] : undefined;
     if (typeof name !== "string" || !job) throw new Error("Unknown static-data job.");
 
+    const executionId = schedulerExecutionId(event);
     const begun = performance.now();
     let stage = "initialize";
     try {
@@ -91,6 +92,7 @@ export function createStaticDataLambdaHandler(
       const written = await new PublishStaticDataUseCase(store).execute(files);
       log.info({
         event: "static_data",
+        schedulerExecutionId: executionId,
         job: name,
         written,
         durationMs: Math.round(performance.now() - begun),
@@ -99,6 +101,7 @@ export function createStaticDataLambdaHandler(
     } catch (error) {
       log.error({
         event: "static_data_failed",
+        schedulerExecutionId: executionId,
         job: name,
         stage,
         durationMs: Math.round(performance.now() - begun),

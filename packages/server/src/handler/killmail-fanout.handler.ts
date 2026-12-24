@@ -4,6 +4,7 @@ interface QueueRecord {
   eventSource: string;
   eventSourceARN: string;
   body: string;
+  attributes?: { ApproximateReceiveCount?: string };
   messageAttributes?: Record<string, { stringValue?: string }>;
 }
 export interface FanoutConnection {
@@ -18,7 +19,8 @@ export interface FanoutRange {
   to: string;
 }
 export interface FanoutDelivery {
-  decode(body: string): Uint8Array | null;
+  /** The ID that the Feed gave the notification; retries and split messages keep it. */
+  decode(body: string): { id: string; bytes: Uint8Array } | null;
   /** Lists the live connections, 100 to a page and without empty pages. */
   pages(range?: FanoutRange): Promise<readonly (readonly FanoutConnection[])[]>;
   /** Queues the same notification again, for one range of connections only. */
@@ -42,6 +44,7 @@ function rangeOf({ messageAttributes }: QueueRecord): FanoutRange | undefined {
 }
 
 interface DeliveryCounts {
+  notificationId?: string;
   ignored: number;
   noTargets: number;
   splitAttempted: number;
@@ -103,11 +106,13 @@ export function createFanoutHandler(queueArn: string, delivery: FanoutDelivery, 
     try {
       if (record.eventSource !== "aws:sqs" || record.eventSourceARN !== queueArn)
         throw new Error("Unexpected queue");
-      const bytes = delivery.decode(record.body);
-      if (!bytes) {
+      const notification = delivery.decode(record.body);
+      if (!notification) {
         counts.ignored++;
         return false;
       }
+      const { id, bytes } = notification;
+      counts.notificationId = id;
       const range = rangeOf(record);
       stage = "list";
       const pages = await delivery.pages(range);
@@ -149,32 +154,32 @@ export function createFanoutHandler(queueArn: string, delivery: FanoutDelivery, 
   }
 
   return async ({ Records }: { Records: readonly QueueRecord[] }) => {
-    const counts: DeliveryCounts = {
-      ignored: 0,
-      noTargets: 0,
-      splitAttempted: 0,
-      splitConfirmed: 0,
-      sent: 0,
-      gone: 0,
-      ineligible: 0,
-      pruned: 0,
-      failures: {},
-    };
     const batchItemFailures: { itemIdentifier: string }[] = [];
     for (const record of Records) {
-      if (await process(record, counts)) {
+      const counts: DeliveryCounts = {
+        ignored: 0,
+        noTargets: 0,
+        splitAttempted: 0,
+        splitConfirmed: 0,
+        sent: 0,
+        gone: 0,
+        ineligible: 0,
+        pruned: 0,
+        failures: {},
+      };
+      const failed = await process(record, counts);
+      const summary = {
+        event: "fanout",
+        messageId: record.messageId,
+        receiveCount: Number(record.attributes?.ApproximateReceiveCount ?? 1),
+        ...counts,
+      };
+      if (failed) {
         // SQS retries this record only. Clients deduplicate copies by killmail ID.
         batchItemFailures.push({ itemIdentifier: record.messageId });
-      }
+        log.error(summary);
+      } else log.info(summary);
     }
-    const summary = {
-      event: "fanout",
-      records: Records.length,
-      failedRecords: batchItemFailures.length,
-      ...counts,
-    };
-    if (batchItemFailures.length > 0) log.error(summary);
-    else log.info(summary);
     return { batchItemFailures };
   };
 }
