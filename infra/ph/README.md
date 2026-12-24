@@ -65,6 +65,7 @@
 - `deploy.yml` は S3 のファイルを消さないため、開いたままの古いタブも古い `assets` を読めます。
 - `/data/*` は `static-data` が更新し、配備はまだないファイルだけを置きます。形を変えるときは、ファイル名も変えます（[ADR 0007](../../docs/adr/0007-one-universe-file.md)）。
 - CloudFront の behavior を足すときは、閲覧制限（viewer-request 関数）と `ResponseHeadersPolicyId` を必ず付けます。
+- 静的ファイルには、別サイトへの埋め込みの禁止や HSTS などのヘッダーを付けます。`prd` は AWS 管理の SecurityHeadersPolicy、`dev` は同じ値に `noindex` を足した `DevNoIndex` です。
 
 ## `dev` / `prd` の共通構成と意図した差
 
