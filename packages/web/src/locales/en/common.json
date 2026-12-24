@@ -100,7 +100,6 @@
     "unknownPilot": "Unknown pilot",
     "unknownShip": "Unknown ship",
     "noPilot": "No pilot",
-    "byNpcs": "by NPCs",
     "shipCount": "{{ship}} ×{{count}}",
     "estimatedHull": "Estimated {{ship}}",
     "historicalHull": "Estimated {{ship}} ({{share}})",

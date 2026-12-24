@@ -83,6 +83,8 @@ export function latestFile(
     readonly extraKills?: readonly FileKillmail[];
     readonly blockedUntil?: string | null;
     readonly since?: string;
+    /** Who did the losses of a report without attackers. By nobody, they are not shown. */
+    readonly lossesBy?: readonly FileParticipant[];
   } = {},
 ) {
   const names: Record<string, string> = {
@@ -152,7 +154,7 @@ export function latestFile(
           addedAt: time,
           totalValue: 10_000_000,
           victim,
-          attackers: attackers.pilots,
+          attackers: attackers.pilots.length > 0 ? attackers.pilots : (options.lossesBy ?? []),
         });
         // The first pilot to lose a ship lost the pod too.
         if (i === 0) {

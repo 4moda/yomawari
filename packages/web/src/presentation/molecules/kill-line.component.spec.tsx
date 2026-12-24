@@ -53,15 +53,13 @@ describe("KillLine", () => {
     expect(screen.getByRole("link", { name: /^Killmail of Victim's (kill|loss)/ })).toBeTruthy();
   });
 
-  it("says when NPCs did it, and calls a stranger's loss a kill", () => {
+  it("calls a stranger's loss a kill", () => {
     const text = show({
       ...kill,
       victim: { ...kill.victim, standing: "neutral" },
-      attackers: { at: 0, count: 0, friendlyCount: 0, ships: [], pilots: [] },
     });
 
     expect(text).toContain("Kill");
-    expect(text).toContain("by NPCs");
   });
 
   it("tells only the number of the friends among those who did it", () => {

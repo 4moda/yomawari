@@ -55,11 +55,11 @@ describe("recentPresence", () => {
   it("lists a pilot who attacked in A and was then killed in B as a loss in B", () => {
     const result = recentPresence([
       kill(1, A, 8, [pilot(91), pilot(92)]),
-      kill(2, B, 3, [NPC], pilot(91, RIFTER)),
+      kill(2, B, 3, [pilot(94)], pilot(91, RIFTER)),
     ]);
 
     expect(who(result)).toEqual([
-      { system: B, attackers: [], losses: [91] },
+      { system: B, attackers: [94], losses: [91] },
       { system: A, attackers: [92], losses: [] },
     ]);
     expect(result[0]?.losses[0]?.shipTypeId).toBe(RIFTER);
@@ -82,11 +82,20 @@ describe("recentPresence", () => {
     const [system] = recentPresence([kill(1, A, 8, [pilot(91), pilot(92)]), kill(2, A, 1, [NPC])]);
 
     expect(system).toMatchObject({
-      killCount: 2,
-      newestKillAt: new Date(NOON - 60_000),
+      killCount: 1,
+      newestKillAt: new Date(NOON - 8 * 60_000),
     });
     expect(system?.kill.id).toBe(1);
     expect(system?.attackers).toHaveLength(2);
+  });
+
+  it("shows no loss to NPCs alone, but no longer counts that player where they attacked", () => {
+    const result = recentPresence([
+      kill(1, A, 8, [pilot(91), pilot(92)]),
+      kill(2, B, 3, [NPC], pilot(91, RIFTER)),
+    ]);
+
+    expect(who(result)).toEqual([{ system: A, attackers: [92], losses: [] }]);
   });
 
   it("takes the newest known ship of the same system", () => {
@@ -112,8 +121,9 @@ describe("recentPresence capsules", () => {
 
   it("shows the ship lost before the capsule in the same system", () => {
     const [system] = recentPresence([
-      kill(1, A, 9, [NPC], pilot(91, SABRE)),
-      kill(2, A, 6, [NPC], pilot(91, RIFTER)),
+      kill(1, A, 9, [pilot(94)], pilot(91, SABRE)),
+      // NPCs finished the pod of a ship that a player killed.
+      kill(2, A, 6, [pilot(94)], pilot(91, RIFTER)),
       kill(3, A, 5, [NPC], pilot(91, CAPSULE)),
     ]);
 
@@ -125,7 +135,7 @@ describe("recentPresence capsules", () => {
   it("keeps the capsule when the ship was lost elsewhere", () => {
     const [system] = recentPresence([
       kill(1, A, 9, [NPC], pilot(91, RIFTER)),
-      kill(2, B, 5, [NPC], pilot(91, CAPSULE)),
+      kill(2, B, 5, [pilot(94)], pilot(91, CAPSULE)),
     ]);
 
     expect(system?.losses).toMatchObject([{ shipTypeId: CAPSULE }]);

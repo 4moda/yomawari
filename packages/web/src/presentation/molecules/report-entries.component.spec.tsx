@@ -172,7 +172,6 @@ describe("ReportEntries", () => {
     const text = show(null, [kill(1), kill(2), kill(3)]);
 
     expect(text.match(/Rifter/g)).toHaveLength(2);
-    expect(text.match(/by NPCs/g)).toHaveLength(2);
     expect(text).toContain("+1 more kill");
   });
 
@@ -307,10 +306,10 @@ describe("ReportEntries", () => {
 
   it("puts the newer of intel and the kills first", () => {
     expect(show(intel, [kill(1)]).indexOf("Some PilotIntel")).toBeLessThan(
-      show(intel, [kill(1)]).indexOf("by NPCs"),
+      show(intel, [kill(1)]).indexOf("Rifter"),
     );
     const older = show({ ...intel, at: -1 }, [kill(1)]);
-    expect(older.indexOf("Intel")).toBeGreaterThan(older.indexOf("by NPCs"));
+    expect(older.indexOf("Intel")).toBeGreaterThan(older.indexOf("Rifter"));
   });
 
   it("shows intel as a sighting, in the same rows, with its nv and the people not written", () => {

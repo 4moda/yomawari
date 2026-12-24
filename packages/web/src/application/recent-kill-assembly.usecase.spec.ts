@@ -150,7 +150,6 @@ describe("assembleRecentKillsDto", () => {
       { killmailId: 104, count: 6, listed: [1, 2, 3, 4, 5] },
       { killmailId: 103, count: 6, listed: [6, 1, 2, 3, 4] },
       { killmailId: 102, count: 6, listed: [1, 2, 3, 4, 5] },
-      { killmailId: 101, count: 0, listed: [] },
     ]);
   });
 });

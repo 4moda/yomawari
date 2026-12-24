@@ -14,8 +14,8 @@ interface KillLineProps {
 }
 
 /**
- * One kill, below the enemies of its system. Of who did it, it tells only what those do not: that
- * NPCs did it, or how many friends, which opens to their rows when they did it alone.
+ * One kill, below the enemies of its system. Of who did it, it tells only what those do not: how
+ * many friends, which opens to their rows when they did it alone.
  */
 export function KillLine({ kill, expandable = false }: KillLineProps) {
   const { t } = useTranslation();
@@ -24,13 +24,6 @@ export function KillLine({ kill, expandable = false }: KillLineProps) {
   const allFriends = count > 0 && friendlyCount >= count;
 
   const by = () => {
-    if (count === 0) {
-      return (
-        <Text as="span" size="small" tone="muted">
-          {t("report.byNpcs")}
-        </Text>
-      );
-    }
     if (friendlyCount === 0) return null;
     const text = (
       <Text as="span" size="small" tone={allFriends ? "friend" : "muted"}>

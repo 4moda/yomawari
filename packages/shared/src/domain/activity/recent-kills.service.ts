@@ -93,8 +93,7 @@ export interface PlayerTally {
 }
 
 /**
- * One system: one of its kills (the newest with a player attacker, else the newest) and the players
- * last seen there. A victim field is null where there is no one or no name.
+ * One system: its newest kill by players and the players last seen there. A victim field is null where there is no one or no name.
  */
 export interface RecentKill {
   readonly killmailId: number;
@@ -395,15 +394,15 @@ export function selectedRecord(kill: KillWithPod): SelectedKillRecord {
 }
 
 /**
- * The kills since `cutoff` with a player on either side, the newest first, each with its player
- * attackers. A pod lost after a ship is one with it (`mergePods`), as new as the pod.
+ * The kills by players since `cutoff`, the newest first, each with its player attackers: one by
+ * NPCs alone tells of no enemy. A pod lost after a ship is one with it (`mergePods`), as new as the pod.
  */
 function recordsOf(kills: readonly Killmail[], cutoff: Date): SelectedKillRecord[] {
   return mergePods(kills)
     .filter((kill) => lastLossAt(kill) >= cutoff)
     .sort((a, b) => lastLossAt(b).getTime() - lastLossAt(a).getTime() || b.id - a.id)
     .map(selectedRecord)
-    .filter(({ kill, players }) => kill.victim.characterId !== null || players.length > 0);
+    .filter(({ players }) => players.length > 0);
 }
 
 /**

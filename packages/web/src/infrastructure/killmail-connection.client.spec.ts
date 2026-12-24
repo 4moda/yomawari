@@ -827,7 +827,11 @@ describe("connectKillmails", () => {
 
 describe("subscribeKillReports", () => {
   it("retries a partial standing twice, then stays neutral until a new connection, and does not poll after expiry", async () => {
-    const subject = { ...kill(10), victim: { ...pilot, characterId: 90000002, corporationId: 1 } };
+    const subject = {
+      ...kill(10),
+      victim: { ...pilot, characterId: 90000002, corporationId: 1 },
+      attackers: [{ ...pilot, characterId: 90000003, corporationId: 3 }],
+    };
     let contactsStatus = 503;
     const readHistory = vi.fn(() => Promise.resolve(new Response(null, { status: 404 })));
     const contacts = vi.fn(() =>
