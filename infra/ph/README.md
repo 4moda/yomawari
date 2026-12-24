@@ -37,8 +37,8 @@
 | `api` | `index.handler` | `arm64` / `dev` 256 MB・`prd` 512 MB / 25s / 予約 `dev` 30・`prd` 50 | HTTP API `ANY /api/{proxy+}`（[apigateway-http-routes](apigateway-http-routes.template.yaml)） |
 | `websocket` | `index.websocketHandler` | `arm64` / 256 MB / 15s / 予約 `dev` 30・`prd` 50 | WebSocket API `$connect`・`$disconnect`（[apigateway-websocket-routes](apigateway-websocket-routes.template.yaml)） |
 | `fanout` | `index.fanout` | 未指定（既定 `x86_64`）/ 256 MB / 10s / 予約なし（SQS との接続の上限 10） | SQS（[lambda-event-source-mapping-fanout](lambda-event-source-mapping-fanout.template.yaml)） |
-| `feed` | `feed.feed` | `arm64` / 512 MB / `dev` 240s・`prd` 55s / 予約 1（単一ライター） | Scheduler `read-feed`（[eventbridge-scheduler-feed](eventbridge-scheduler-feed.template.yaml)。`dev` 5 分・`prd` 1 分間隔） |
-| `static-data` | `static-data.staticData` | `arm64` / 2048 MB / 300s / 予約 1 | Scheduler `sde`・`sovereignty`・`activity`（[eventbridge-scheduler-static-data](eventbridge-scheduler-static-data.template.yaml)。間隔は[配信設計](../../docs/cloud/architecture.md#共有データの作成)） |
+| `feed` | `feed.feed` | `arm64` / 512 MB / `dev` 240s・`prd` 55s / 予約 1（単一ライター） | Scheduler `eve-yomawari-${Phase}-read-feed`（[eventbridge-scheduler-feed](eventbridge-scheduler-feed.template.yaml)。`dev` 5 分・`prd` 1 分間隔） |
+| `static-data` | `static-data.staticData` | `arm64` / 2048 MB / 300s / 予約 1 | Scheduler `eve-yomawari-${Phase}-` に `sde`・`sovereignty`・`activity` を付けた 3 つ（[eventbridge-scheduler-static-data](eventbridge-scheduler-static-data.template.yaml)。間隔は[配信設計](../../docs/cloud/architecture.md#共有データの作成)） |
 
 どの関数も、次の 3 つのスタックに分けます。
 
@@ -83,6 +83,6 @@
 ### Feed 配信（両 Phase 共通）
 
 - **前提（所有者側）:** 対象 Phase の共有 Web バケットポリシー（`/feed/yomawari/${Phase}/files/killmails/v1/*` 読取、もう一方の Phase の値を保持）、CloudFront キーグループ `eve-yomawari-${Phase}-feed`、SSM `SecureString` `/eve/yomawari/${Phase}/feed-cookie-private-key` と API 実行ロールからの読取権限を先に用意する。キーグループ ID は `deploy.yml` が `evetool-ops` 管理のスタック `eve-yomawari-${Phase}-cloudfront-feed-key-group` の出力 `FeedKeyGroupId` から読む。
-- **緊急停止:** コンソールか CLI でスケジュール `read-feed`（グループ `eve-yomawari-${Phase}-feed`）を無効にする。次の配備で再び有効になる。
+- **緊急停止:** コンソールか CLI でスケジュール `eve-yomawari-${Phase}-read-feed`（グループ `eve-yomawari-${Phase}-feed`）を無効にする。次の配備で再び有効になる。
 - **署名鍵の欠落・不正:** API は署名付き Cookie を返さず（`{}`）、ログインは維持したまま CloudFront の `TrustedKeyGroups` が `/killmails/v1/*` を拒否する。
 - **署名付き Cookie 発行の現状制約:** `packages/server/src/aws-api-bootstrap.ts` では `fileCookies` が `realtime` 配下にネストされているため、現在 Feed の署名付き Cookie を発行するには `YOMAWARI_WEBSOCKET_API_ID` が必要です。
