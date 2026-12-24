@@ -29,7 +29,7 @@ Resources:
       Target:
         Arn: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-static-data:live
         RoleArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-static-data-scheduler-role
-        Input: '{"job":"sde"}'
+        Input: '{"job":"sde","schedulerExecutionId":"<aws.scheduler.execution-id>"}'
         RetryPolicy: { MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0 }
   SovereigntySchedule:
     Type: AWS::Scheduler::Schedule
@@ -42,7 +42,7 @@ Resources:
       Target:
         Arn: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-static-data:live
         RoleArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-static-data-scheduler-role
-        Input: '{"job":"sovereignty"}'
+        Input: '{"job":"sovereignty","schedulerExecutionId":"<aws.scheduler.execution-id>"}'
         RetryPolicy: { MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0 }
   ActivitySchedule:
     Type: AWS::Scheduler::Schedule
@@ -55,5 +55,5 @@ Resources:
       Target:
         Arn: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:eve-yomawari-${Phase}-static-data:live
         RoleArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/eve-yomawari-${Phase}-static-data-scheduler-role
-        Input: '{"job":"activity"}'
+        Input: '{"job":"activity","schedulerExecutionId":"<aws.scheduler.execution-id>"}'
         RetryPolicy: { MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0 }

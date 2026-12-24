@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { log, withGatewayRequest } from "./logger";
+import { log, schedulerExecutionId, withGatewayRequest } from "./logger";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -56,5 +56,16 @@ describe("runtime diagnostic log", () => {
     log.error({ event: "failed" });
     expect(debug.mock.calls).toEqual([[{ event: "detail" }]]);
     expect(error.mock.calls).toEqual([[{ event: "failed" }]]);
+  });
+
+  it("reads only a well-formed Scheduler execution ID", () => {
+    expect(schedulerExecutionId({ schedulerExecutionId: "d32c5-kddcf5" })).toBe("d32c5-kddcf5");
+    for (const event of [
+      null,
+      {},
+      { schedulerExecutionId: 1 },
+      { schedulerExecutionId: "<aws.scheduler.execution-id>" },
+    ])
+      expect(schedulerExecutionId(event)).toBeUndefined();
   });
 });

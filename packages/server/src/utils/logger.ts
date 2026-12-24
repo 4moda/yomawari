@@ -35,6 +35,14 @@ export function withGatewayRequest<T>(event: unknown, run: () => T): T {
   return request.run(apiGatewayRequestId === undefined ? {} : { apiGatewayRequestId }, run);
 }
 
+/** The run ID that our EventBridge Scheduler schedules put in their input (infra/ph). */
+export function schedulerExecutionId(event: unknown): string | undefined {
+  if (typeof event !== "object" || event === null || !("schedulerExecutionId" in event))
+    return undefined;
+  const id = event.schedulerExecutionId;
+  return typeof id === "string" && /^[A-Za-z0-9-]{1,128}$/.test(id) ? id : undefined;
+}
+
 /** Keep cloud request diagnostics out of local CLI/server output. */
 export function isGatewayRequest(): boolean {
   return request.getStore() !== undefined;

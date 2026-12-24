@@ -394,7 +394,7 @@ describe("createAwsHttpApiHandler", () => {
 
   it("rejects malformed Gateway payloads with a generic 400 and zero raw logs or echoed secrets, while preserving good requests", async () => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const warnLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const warnLog = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const infoLog = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
     const fakeCode = "fake-sso-code-999";

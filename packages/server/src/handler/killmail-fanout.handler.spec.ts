@@ -19,6 +19,7 @@ const record = (id: string, body: unknown = frame, attributes: Record<string, st
   eventSource: "aws:sqs",
   eventSourceARN: arn,
   messageId: id,
+  attributes: { ApproximateReceiveCount: "2" },
   body: JSON.stringify(body),
   messageAttributes: Object.fromEntries(
     Object.entries(attributes).map(([key, stringValue]) => [key, { stringValue }]),
@@ -32,7 +33,9 @@ const connection = (id: string): FanoutConnection => ({
 });
 function setup(...pages: FanoutConnection[][]) {
   const ports = {
-    decode: vi.fn<FanoutDelivery["decode"]>().mockReturnValue(Buffer.from(JSON.stringify(frame))),
+    decode: vi
+      .fn<FanoutDelivery["decode"]>()
+      .mockReturnValue({ id: frame.id, bytes: Buffer.from(JSON.stringify(frame)) }),
     pages: vi.fn<FanoutDelivery["pages"]>().mockResolvedValue(pages),
     enqueue: vi.fn<FanoutDelivery["enqueue"]>().mockResolvedValue(undefined),
     eligible: vi.fn<FanoutDelivery["eligible"]>().mockResolvedValue(true),
@@ -71,8 +74,9 @@ describe("SQS killmail fanout", () => {
     ]);
     expect(console.info).toHaveBeenCalledWith({
       event: "fanout",
-      records: 1,
-      failedRecords: 0,
+      notificationId: "notification",
+      messageId: "1",
+      receiveCount: 2,
       ignored: 0,
       noTargets: 0,
       splitAttempted: 0,
@@ -105,8 +109,9 @@ describe("SQS killmail fanout", () => {
       [
         {
           event: "fanout",
-          records: 1,
-          failedRecords: 1,
+          notificationId: "notification",
+          messageId: "2",
+          receiveCount: 2,
           ignored: 0,
           noTargets: 0,
           splitAttempted: 2,
@@ -133,7 +138,7 @@ describe("SQS killmail fanout", () => {
     expect(half.batchItemFailures).toHaveLength(1);
     expect(ports.pages).toHaveBeenCalledOnce();
   });
-  it("logs stage and status counts without private details, in one line per invocation", async () => {
+  it("logs stage and status counts without private details, in one line per message", async () => {
     const { ports, run } = setup([connection("secret-1"), connection("secret-2"), connection("c")]);
     ports.post
       .mockRejectedValueOnce(
@@ -146,8 +151,9 @@ describe("SQS killmail fanout", () => {
       [
         {
           event: "fanout",
-          records: 1,
-          failedRecords: 1,
+          notificationId: "notification",
+          messageId: "1",
+          receiveCount: 2,
           ignored: 0,
           noTargets: 0,
           splitAttempted: 0,
@@ -217,8 +223,9 @@ describe("SQS killmail fanout", () => {
     expect(ports.post).not.toHaveBeenCalled();
     expect(console.info).toHaveBeenCalledWith({
       event: "fanout",
-      records: 1,
-      failedRecords: 0,
+      notificationId: "notification",
+      messageId: "empty",
+      receiveCount: 2,
       ignored: 0,
       noTargets: 1,
       splitAttempted: 0,

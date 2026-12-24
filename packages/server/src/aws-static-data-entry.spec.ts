@@ -37,7 +37,7 @@ function fixture() {
     puts,
     createClient,
     handler,
-    run: (job: unknown) => handler({ job }, { invokedFunctionArn }),
+    run: (job: unknown) => handler({ job, schedulerExecutionId: "run-1" }, { invokedFunctionArn }),
   };
 }
 
@@ -130,6 +130,7 @@ describe("static-data Lambda", () => {
     expect(f.puts).toEqual([`${DATA}universe.json`, `${DATA}ships.json`]);
     expect(console.info).toHaveBeenCalledWith({
       event: "static_data",
+      schedulerExecutionId: "run-1",
       job: "sde",
       written: [],
       durationMs: expect.any(Number) as unknown,
@@ -142,6 +143,7 @@ describe("static-data Lambda", () => {
     await expect(f.run("sde")).rejects.toThrow("typeID 587");
     expect(console.error).toHaveBeenCalledWith({
       event: "static_data_failed",
+      schedulerExecutionId: "run-1",
       job: "sde",
       stage: "collect",
       durationMs: expect.any(Number) as unknown,
@@ -178,6 +180,7 @@ describe("static-data Lambda", () => {
     await expect(f.run("activity")).rejects.toThrow("activity.json would be empty");
     expect(console.error).toHaveBeenCalledWith({
       event: "static_data_failed",
+      schedulerExecutionId: "run-1",
       job: "activity",
       stage: "publish",
       durationMs: expect.any(Number) as unknown,

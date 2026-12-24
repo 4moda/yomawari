@@ -131,7 +131,7 @@ function fixture() {
   const run = () => {
     const began = Date.now();
     const result = handler(
-      {},
+      { schedulerExecutionId: "run-1" },
       { invokedFunctionArn: arn, getRemainingTimeInMillis: () => 55_000 - (Date.now() - began) },
     );
     return result;
@@ -213,6 +213,23 @@ afterEach(() => {
 });
 
 describe("real scheduled Feed Lambda with synthetic services", () => {
+  it("logs the Scheduler run and the ID of the notification it sent", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    upstream();
+    const f = fixture();
+    await drain(f.run());
+    const sent = JSON.parse(f.sns.send.mock.calls[0]?.[0].input.Message ?? "{}") as { id: string };
+    expect(sent.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: "feed_collection",
+        schedulerExecutionId: "run-1",
+        notificationIds: [sent.id],
+      }),
+    );
+    info.mockRestore();
+  });
+
   it("rejects cross-Phase or unqualified invocation before initializing clients", async () => {
     const f = fixture();
     for (const invokedFunctionArn of [
