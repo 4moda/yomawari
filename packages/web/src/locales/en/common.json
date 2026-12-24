@@ -271,6 +271,7 @@
     "label": "Zoom",
     "in": "Zoom in",
     "out": "Zoom out",
+    "reset": "Reset zoom",
     "all": "Show the whole map"
   },
   "auth": {

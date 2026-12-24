@@ -1,4 +1,4 @@
-import { Locate, LocateFixed, Maximize, Minus, Plus, RefreshCw } from "lucide-react";
+import { Locate, LocateFixed, Maximize, Minus, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ButtonGroup } from "../atoms/button-group.component";
 import { IconButton } from "../atoms/icon-button.component";
@@ -6,6 +6,8 @@ import { IconButton } from "../atoms/icon-button.component";
 interface MapControlsProps {
   readonly onZoomIn: () => void;
   readonly onZoomOut: () => void;
+  /** Back to the zoom where the system names show. */
+  readonly onReset: () => void;
   readonly onShowAll: () => void;
   /** Whether the map follows the character. */
   readonly following?: boolean | undefined;
@@ -22,6 +24,7 @@ interface MapControlsProps {
 export function MapControls({
   onZoomIn,
   onZoomOut,
+  onReset,
   onShowAll,
   following = false,
   onFollowingChange,
@@ -31,6 +34,7 @@ export function MapControls({
   const zoom = [
     { label: t("zoom.in"), Icon: Plus, onClick: onZoomIn },
     { label: t("zoom.out"), Icon: Minus, onClick: onZoomOut },
+    { label: t("zoom.reset"), Icon: RotateCcw, onClick: onReset },
     { label: t("zoom.all"), Icon: Maximize, onClick: onShowAll },
   ];
   const FollowIcon = following ? LocateFixed : Locate;

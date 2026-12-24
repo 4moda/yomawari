@@ -327,6 +327,23 @@ describe("UniverseMap", () => {
     expect(layer.getAttribute("transform")).toBe("translate(0,0) scale(1)");
   });
 
+  it("resets to 24x around the ringed system", () => {
+    const { svg, layer } = show({ selected: 30002813 });
+
+    press("Show the whole map");
+    press("Reset zoom");
+    // Tama (300, 400.5) in the middle of the box.
+    expect(layer.getAttribute("transform")).toBe("translate(-6700,-9112) scale(24)");
+    expect(names(svg)).toContain("Tama");
+  });
+
+  it("resets to 24x around the middle of the view without a ringed system", () => {
+    const { layer } = show();
+
+    press("Reset zoom");
+    expect(layer.getAttribute("transform")).toBe("translate(-11500,-11500) scale(24)");
+  });
+
   // The test browser prefers reduced motion, so the zoom moves at once.
   it("zooms by one button step for one wheel notch: 100 px or 3 lines", () => {
     const { svg, layer } = show();
@@ -1148,6 +1165,13 @@ describe("UniverseMap", () => {
       again(rerender, { player: at(30002813), following: true });
 
       expect(layer.getAttribute("transform")).toBe(before);
+    });
+
+    it("resets to 24x around the followed character when no system is ringed", () => {
+      const { layer } = show({ player: at(30002813), following: true });
+      press("Show the whole map");
+      press("Reset zoom");
+      expect(layer.getAttribute("transform")).toBe("translate(-6700,-9112) scale(24)");
     });
 
     it("never moves the map while not following, and goes there when switched on", () => {

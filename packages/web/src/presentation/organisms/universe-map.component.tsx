@@ -324,7 +324,7 @@ function UniverseSvg({
     aimAgain.current(svg);
   }, []);
   const box = useMemo(() => ({ width, height }), [width, height]);
-  const { view, viewAt, zoomByButton, showAll } = useUniverseZoom({
+  const { view, viewAt, zoomByButton, resetZoom, showAll } = useUniverseZoom({
     frameRef,
     svgRef,
     layerRef,
@@ -547,6 +547,7 @@ function UniverseSvg({
           onZoomOut={() => {
             zoomByButton(1 / ZOOM_STEP);
           }}
+          onReset={resetZoom}
           onShowAll={showAll}
           following={following}
           onFollowingChange={playerId === null ? undefined : onFollowingChange}
