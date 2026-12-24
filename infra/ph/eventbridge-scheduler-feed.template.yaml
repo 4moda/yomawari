@@ -28,7 +28,8 @@ Resources:
   FeedSchedule:
     Type: AWS::Scheduler::Schedule
     Properties:
-      Name: read-feed
+      # CloudFormation takes this name as unique in the account, even across groups.
+      Name: !Sub eve-yomawari-${Phase}-read-feed
       GroupName: { Ref: FeedScheduleGroup }
       State: ENABLED
       ScheduleExpression: !FindInMap [Cadence, !Ref Phase, ScheduleExpression]
@@ -47,5 +48,5 @@ Resources:
 Outputs:
   FeedScheduleArn:
     Value:
-      # GetAtt looks up read-feed in the default group instead of this Phase's group.
-      Fn::Sub: arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${FeedScheduleGroup}/read-feed
+      # GetAtt looks up the schedule in the default group instead of this Phase's group.
+      Fn::Sub: arn:${AWS::Partition}:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/${FeedScheduleGroup}/eve-yomawari-${Phase}-read-feed

@@ -17,11 +17,12 @@ Resources:
         - { Key: Owner, Value: eve }
         - { Key: Service, Value: yomawari }
         - { Key: Phase, Value: !Ref Phase }
+  # CloudFormation takes a schedule's name as unique in the account, even across groups.
   # After the daily EVE downtime (11:00 UTC), when CCP publishes a new SDE.
   SdeSchedule:
     Type: AWS::Scheduler::Schedule
     Properties:
-      Name: sde
+      Name: !Sub eve-yomawari-${Phase}-sde
       GroupName: !Ref StaticDataScheduleGroup
       State: ENABLED
       ScheduleExpression: cron(0 12 * * ? *)
@@ -34,7 +35,7 @@ Resources:
   SovereigntySchedule:
     Type: AWS::Scheduler::Schedule
     Properties:
-      Name: sovereignty
+      Name: !Sub eve-yomawari-${Phase}-sovereignty
       GroupName: !Ref StaticDataScheduleGroup
       State: ENABLED
       ScheduleExpression: rate(1 hour)
@@ -47,7 +48,7 @@ Resources:
   ActivitySchedule:
     Type: AWS::Scheduler::Schedule
     Properties:
-      Name: activity
+      Name: !Sub eve-yomawari-${Phase}-activity
       GroupName: !Ref StaticDataScheduleGroup
       State: ENABLED
       ScheduleExpression: rate(15 minutes)
