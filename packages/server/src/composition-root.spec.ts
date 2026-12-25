@@ -1,3 +1,8 @@
+import {
+  RequiredOrigin,
+  NoOriginRequirement,
+  type OriginRequirement,
+} from "./handler/http.handler";
 import { createAwsHttpApiHandler, type AwsHttpApiEvent } from "./handler/aws-http-api.handler";
 import { createNodeHttpServer } from "./handler/local-http.handler";
 import { once } from "node:events";
@@ -132,8 +137,12 @@ function auth(configured: boolean): AppAuth {
   };
 }
 
-function createApp(graphs: JumpGraphSource, auth: AppAuth) {
-  return createApiApp(createApiContainer(graphs, auth), auth);
+function createApp(
+  graphs: JumpGraphSource,
+  auth: AppAuth,
+  originRequirement: OriginRequirement = new NoOriginRequirement(),
+) {
+  return createApiApp(createApiContainer(graphs, auth), { ...auth, originRequirement });
 }
 
 async function loginHeaders(app: ReturnType<typeof createApp>) {
@@ -264,7 +273,10 @@ describe("createApp login", () => {
         isOnline: () => Promise.reject(new Error("not used")),
       },
     });
-    const app = createApiApp(container, auth(true));
+    const app = createApiApp(container, {
+      ...auth(true),
+      originRequirement: new NoOriginRequirement(),
+    });
     const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
       headers: { Cookie: "yomawari_login=st.ver" },
     });
@@ -551,7 +563,10 @@ describe("Ansiblex partial visibility characterization (#48)", () => {
       container.register(ANSIBLEX_SOURCE_TOKEN, {
         useValue: new EsiAnsiblexClient(new EsiDiplomacyClient(fetch), fetch),
       });
-      const app = createApiApp(container, scopedAuth);
+      const app = createApiApp(container, {
+        ...scopedAuth,
+        originRequirement: new NoOriginRequirement(),
+      });
       const headers = { ...(await loginHeaders(app)), Origin: WEB };
       const sync = () => app.request(jumpBridgesSyncPath(pilot), { method: "POST", headers });
       const list = () => app.request(jumpBridgesPath(pilot), { headers });
@@ -793,7 +808,10 @@ describe("DI storage swapping", () => {
       };
       const container = createApiContainer(jumpGraphs, sqliteAuth);
       container.register(REFRESH_TOKEN_PROTECTOR_TOKEN, { useValue: protector });
-      const app = createApiApp(container, sqliteAuth);
+      const app = createApiApp(container, {
+        ...sqliteAuth,
+        originRequirement: new NoOriginRequirement(),
+      });
 
       const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=good&state=st`, {
         headers: { Cookie: "yomawari_login=st.ver" },
@@ -891,7 +909,10 @@ describe("createApp diplomacy", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const container = createApiContainer(jumpGraphs, diplomacyAuth);
     container.register(CONTACTS_SOURCE_TOKEN, { useValue: stubContacts });
-    const app = createApiApp(container, diplomacyAuth);
+    const app = createApiApp(container, {
+      ...diplomacyAuth,
+      originRequirement: new NoOriginRequirement(),
+    });
 
     const anonymous = await app.request(contacts);
     expect(anonymous.status).toBe(401);
@@ -1274,13 +1295,17 @@ describe("createAwsHttpApiHandler smoke with createApp", () => {
   it("serves health, SSO login/callback cookies, authenticated base64 PUT, and 204 logout over payload v2", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const webUrl = "https://app.example.test";
-    const app = createApp(jumpGraphs, {
-      registerStorage: registerMemoryStorage,
-      sso,
-      webUrl,
-      secureCookies: true,
-      version: "v-smoke",
-    });
+    const app = createApp(
+      jumpGraphs,
+      {
+        registerStorage: registerMemoryStorage,
+        sso,
+        webUrl,
+        secureCookies: true,
+        version: "v-smoke",
+      },
+      new RequiredOrigin(),
+    );
     const invoke = createAwsHttpApiHandler(app);
 
     const health = await invoke(v2Event(HEALTH_PATH));

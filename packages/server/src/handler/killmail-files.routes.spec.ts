@@ -8,7 +8,7 @@ import type {
   LatestKillmails,
   SystemKillmails,
 } from "../presentation/activity/killmail-files.controller";
-import { createHttpHandler } from "./http.handler";
+import { createHttpHandler, NoOriginRequirement } from "./http.handler";
 import { mountKillmailFiles } from "./local-http.handler";
 import { createKillmailFileRoutes } from "./killmail-files.routes";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
@@ -43,7 +43,10 @@ const files: KillmailFilesController = {
 };
 
 describe("killmail files", () => {
-  const app = createHttpHandler([], { webOrigin: "http://localhost:5173" });
+  const app = createHttpHandler([], {
+    webOrigin: "http://localhost:5173",
+    originRequirement: new NoOriginRequirement(),
+  });
   mountKillmailFiles(
     app,
     files,
@@ -89,7 +92,10 @@ describe("killmail files", () => {
     }
   });
   it("returns 404 before collection starts", async () => {
-    const empty = createHttpHandler([], { webOrigin: "http://localhost:5173" });
+    const empty = createHttpHandler([], {
+      webOrigin: "http://localhost:5173",
+      originRequirement: new NoOriginRequirement(),
+    });
     mountKillmailFiles(
       empty,
       { ...files, latestKillmails: () => null },

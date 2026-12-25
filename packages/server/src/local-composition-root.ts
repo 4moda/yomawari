@@ -10,6 +10,7 @@ import {
 import { SESSION_USECASE_TOKEN } from "./application/identity/session.usecase";
 import { SESSION_SECRETS_TOKEN } from "./application/identity/session-secrets.port";
 import { createApiApp, type AppAuth } from "./composition-root";
+import { NoOriginRequirement } from "./handler/http.handler";
 import { KILLMAIL_EVENTS_TOKEN, registerLocalFeed } from "./composition/local-feed.registry";
 import { registerLocalStaticData } from "./composition/local-static-data.registry";
 import type { Container } from "./di/container";
@@ -76,7 +77,13 @@ export function createLocalApp(
     (options.experimentalAccountRoster
       ? createLocalAccountRoster(container, options.webUrl)
       : undefined);
-  const app = createApiApp(container, options, realtime, roster, ordinary);
+  const app = createApiApp(
+    container,
+    { ...options, originRequirement: new NoOriginRequirement() },
+    realtime,
+    roster,
+    ordinary,
+  );
   mountKillmailFiles(
     app,
     container.resolve(KILLMAIL_FILES_TOKEN),

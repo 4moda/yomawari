@@ -20,7 +20,7 @@ import { localAddCharacter } from "./composition/local-account-roster.registry";
 import { localAccountSettings } from "./composition/local-account-settings.registry";
 import type { Container } from "./di/container";
 import { createSessionRoutes } from "./handler/api.routes";
-import { createHttpHandler } from "./handler/http.handler";
+import { createHttpHandler, NoOriginRequirement } from "./handler/http.handler";
 import { createLocalAccountRoutes } from "./handler/local-account.routes";
 import { createNodeHttpServer, mountLatestKillmailFile } from "./handler/local-http.handler";
 import { SqliteAccountAuthRepository } from "./infrastructure/identity/account/sqlite-account-auth.repository";
@@ -205,7 +205,10 @@ export function createLocalAccountCore(
           },
         }),
   });
-  const app = createHttpHandler(routes, { webOrigin: new URL(webUrl).origin });
+  const app = createHttpHandler(routes, {
+    webOrigin: new URL(webUrl).origin,
+    originRequirement: new NoOriginRequirement(),
+  });
   if (experimentalLatestSnapshot !== undefined) {
     mountLatestKillmailFile(app, experimentalLatestSnapshot, auth, secureCookies);
   }

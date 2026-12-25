@@ -12,7 +12,7 @@ import {
 } from "@yomawari/shared/jump-bridges";
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import type { ApiRoute } from "./api.routes";
-import { createHttpHandler } from "./http.handler";
+import { createHttpHandler, NoOriginRequirement } from "./http.handler";
 import { createLocalAccountRoutes } from "./local-account.routes";
 
 interface FakeSelection {
@@ -323,7 +323,10 @@ describe("createLocalAccountRoutes", () => {
 
   it("validates inputs, rejects missing sessions/origins, and returns only declared status codes", async () => {
     const h = makeDeps({ ansiblex: true, autoAnsiblex: true, onlineRoster: true });
-    const app = createHttpHandler(h.routes, { webOrigin: WEB_ORIGIN });
+    const app = createHttpHandler(h.routes, {
+      webOrigin: WEB_ORIGIN,
+      originRequirement: new NoOriginRequirement(),
+    });
     const authed = { Cookie: `${SESSION_NAME}=s1`, Origin: WEB_ORIGIN };
 
     expect(
