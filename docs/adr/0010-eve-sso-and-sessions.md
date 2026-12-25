@@ -59,7 +59,8 @@
 - セッションの ID は、Cookie の秘密の SHA-256（16 進）。保存されたデータが漏れても、そのまま Cookie には使えない。
 - セッションの記録（[ADR 0009](0009-key-based-storage.md) のリポジトリ）は、*CharacterId*、名前、リフレッシュトークン（ないこともある）、スコープ、作った時刻、期限を持つ。リフレッシュトークンは web に渡さない。アクセストークンは持たない（ESI を呼ぶステップ 12 から、リフレッシュトークンで取る）。
 - 期限はログインから 30 日で、延ばさない。
-- GET・HEAD・OPTIONS 以外の要求（ログアウトの POST、これから足す JSON の POST）は、`Content-Type` によらず、`Origin` が web のオリジンと違うか、`Sec-Fetch-Site` が `cross-site` なら、handler が 403（`forbidden`）で断る。localhost ではポートが違っても同じサイトなので、SameSite=Lax だけでは足りない。Hono の `csrf()` は、フォームの形の `Content-Type` しか見ないので使わない。`Origin` のない要求（curl など）はブラウザーではないので通す。CORS は足さない（ほかのオリジンが答えを読めるようになるため）。
+- GET・HEAD・OPTIONS 以外の要求（ログアウトの DELETE、JSON の POST など）は、`Content-Type` によらず、`Origin` が web のオリジンと違うか、`Sec-Fetch-Site` が `cross-site` なら、handler が 403（`forbidden`）で断る。localhost ではポートが違っても同じサイトなので、SameSite=Lax だけでは足りない。Hono の `csrf()` は、フォームの形の `Content-Type` しか見ないので使わない。CORS は足さない。
+- クラウドの更新系 API は `Origin` を必須とし、欠落・`null`・完全一致しない値は断る。ローカルだけは curl などのため `Origin` の省略を認める（個別に同一オリジンを必須とした操作は除く）。GET の SSO コールバックは対象外で、既存の `state` と PKCE で守る。
 - 認証の答え（login・callback・me・logout）には `Cache-Control: no-store` を付ける。
 - ステップ 12 への注意: CCP はリフレッシュトークンを使うたびに新しいものに替えることがある。同じセッションで2つの要求が同時に取り直すと、片方が古いトークンを使って失敗しうるので、取り直しは1つずつにする。
 

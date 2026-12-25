@@ -265,6 +265,29 @@ describe("bootstrapApiLambda", () => {
     const devCookies = [await loginCookieFor(dev)];
     const settingsPath = "/api/v1/characters/90000001/settings";
     const bridgesPath = "/api/v1/characters/90000001/jump-bridges";
+    // Cloud mutations require the configured Origin even when the victim's cookie is present.
+    // Reject before session reads, writes, token decryption, or upstream calls.
+    const storageCalls = dynamo.mock.calls.length;
+    const kmsCalls = kms.mock.calls.length;
+    for (const origin of [undefined, "null", "https://sibling.example.test"]) {
+      for (const [path, method] of [
+        [settingsPath, "PUT"],
+        [savedDataPath(90000001), "DELETE"],
+        [AUTH_LOGOUT_PATH, "DELETE"],
+      ] as const) {
+        const refused = await dev(
+          event(path, {
+            method,
+            cookies: devCookies,
+            ...(origin === undefined ? {} : { origin }),
+          }),
+        );
+        expect(refused.statusCode).toBe(403);
+      }
+    }
+    expect(dynamo).toHaveBeenCalledTimes(storageCalls);
+    expect(kms).toHaveBeenCalledTimes(kmsCalls);
+    expect(revoke).not.toHaveBeenCalled();
     const settings = {
       intelChannels: ["Probe"],
       watchRange: 4,

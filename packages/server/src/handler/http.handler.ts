@@ -37,7 +37,7 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
   // Cross-site request forgery: a request that can change something (any method but GET, HEAD,
   // OPTIONS; any content type) is refused when the browser says it comes from another origin.
   // On localhost every port is the same site, so SameSite=Lax alone is not enough. Browsers send
-  // Origin on such requests; a client without one (curl) is no browser, so no forgery.
+  // Origin on such requests. Local non-browser clients may omit it; the AWS entry requires it.
   // Never add CORS: it would let other origins read the answers.
   app.use(async (c, next) => {
     const origin = c.req.header("origin");

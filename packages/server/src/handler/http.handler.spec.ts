@@ -220,6 +220,12 @@ describe("createHttpHandler", () => {
     expect((await post(200 * 1024)).status).toBe(400);
   });
 
+  it("keeps local non-browser mutations without Origin available", async () => {
+    const response = await app.request("/api/thing", { method: "POST" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ saved: true });
+  });
+
   it("gives a route's refusal after reading the body away, not parsing it", async () => {
     const post = (cookie: string, body: string) =>
       new Request("http://localhost/api/guarded", {

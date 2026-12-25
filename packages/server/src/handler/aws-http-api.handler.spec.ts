@@ -354,7 +354,7 @@ describe("createAwsHttpApiHandler", () => {
       gatewayEvent({
         method: "PUT",
         rawPath: "/api/echo-body",
-        headers: { "sec-fetch-site": "cross-site" },
+        headers: { origin: WEB, "sec-fetch-site": "cross-site" },
         body: "{}",
       }),
     );
@@ -372,6 +372,60 @@ describe("createAwsHttpApiHandler", () => {
     });
     expect(crossSite.statusCode).toBe(403);
     expect(sameOrigin.statusCode).toBe(200);
+  });
+
+  it.each(["POST", "PUT", "PATCH", "DELETE"])(
+    "refuses %s without Origin before reaching the app, regardless of content type or fetch metadata",
+    async (method) => {
+      for (const contentType of [
+        "application/json",
+        "text/plain",
+        "application/x-www-form-urlencoded",
+      ]) {
+        const result = await handler(
+          gatewayEvent({
+            method,
+            rawPath: "/api/guarded",
+            cookies: ["__Host-yomawari_session=valid"],
+            headers: { "content-type": contentType, "sec-fetch-site": "same-origin" },
+            body: "{not json",
+          }),
+        );
+        expect(result.statusCode).toBe(403);
+        expect(result.headers["cache-control"]).toBe("no-store");
+        expect(JSON.parse(result.body)).toEqual({
+          error: { code: "forbidden", message: "Same-origin request required" },
+        });
+      }
+    },
+  );
+
+  it.each([
+    "",
+    "null",
+    "https://sibling.example.test",
+    `${WEB}.evil.test`,
+    `${WEB}/`,
+    `${WEB}:443`,
+  ])(
+    "refuses nonmatching Origin %j even with same-site metadata and a valid session cookie",
+    async (origin) => {
+      const result = await handler(
+        gatewayEvent({
+          method: "POST",
+          rawPath: "/api/guarded",
+          cookies: ["__Host-yomawari_session=valid"],
+          headers: { origin, "sec-fetch-site": "same-site" },
+        }),
+      );
+      expect(result.statusCode).toBe(403);
+    },
+  );
+
+  it.each(["GET", "HEAD", "OPTIONS"])("keeps %s without Origin available", async (method) => {
+    const result = await handler(gatewayEvent({ method, rawPath: "/api/thing" }));
+    expect(result.statusCode).toBe(method === "OPTIONS" ? 404 : 200);
+    expect(result.headers["access-control-allow-origin"]).toBeUndefined();
   });
 
   it("returns 404 for unknown paths and 500 without leaking internal error details", async () => {
