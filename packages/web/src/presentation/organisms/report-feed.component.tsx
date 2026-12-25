@@ -11,6 +11,7 @@ import { Text } from "../atoms/text.component";
 import { ReportFeedControls } from "../molecules/report-feed-controls.component";
 import { ReportFeedRow } from "../molecules/report-feed-row.component";
 import styles from "./report-feed.module.scss";
+import { useCountProblem } from "../providers/analytics.provider";
 
 export type FeedSystem = Pick<UniverseSystem, "name" | "securityStatus" | "securityBand">;
 
@@ -121,6 +122,8 @@ export const ReportFeed = memo(function ReportFeed({
   const { reports, now, minutes, loaded, failed, historyFrom, truncated, personalized } = state;
   const { blockedUntil, staleSince } = state;
   const { records } = state;
+  const loadFailed = !loaded && blockedUntil === null && failed;
+  useCountProblem("kills_load", loadFailed);
   const isKnown = (id: number) => systems?.has(id) === true;
   const waiting =
     distances === undefined && (filter.maxJumps !== null || filter.sort === "nearest");
@@ -154,7 +157,7 @@ export const ReportFeed = memo(function ReportFeed({
       <ReportFeedControls filter={filter} onChange={onFilterChange} located={distances !== null} />
       {blockedUntil !== null && note(t("feed.blocked", { time: clockTime(blockedUntil) }), true)}
       {(!loaded || waiting) && blockedUntil === null && !failed && note(t("feed.loading"))}
-      {!loaded && blockedUntil === null && failed && note(t("feed.failed"), true)}
+      {loadFailed && note(t("feed.failed"), true)}
       {staleSince !== null &&
         blockedUntil === null &&
         note(t("feed.outOfDate", { time: staleSince }), true)}

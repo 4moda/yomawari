@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { analytics } from "./analytics";
+import { analytics, crashed } from "./analytics";
 import { ActivityApiClient } from "./infrastructure/activity-api.client";
 import { AuthApiClient } from "./infrastructure/auth-api.client";
 import { DiplomacyApiClient } from "./infrastructure/diplomacy-api.client";
@@ -43,7 +43,7 @@ const universe = new UniverseFileClient();
 const localIntel = new LocalIntelClient(() => intelSession.currentOwner(), standings, universe);
 const intelSession = createIntelSession(standings, localIntel);
 
-createRoot(root).render(
+createRoot(root, { onUncaughtError: crashed }).render(
   <StrictMode>
     <I18nProvider>
       <AnalyticsProvider analytics={analytics}>

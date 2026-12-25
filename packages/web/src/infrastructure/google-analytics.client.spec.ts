@@ -101,6 +101,25 @@ describe("GoogleAnalyticsClient", () => {
     expect(window.dataLayer).toBeUndefined();
   });
 
+  it("counts actions and problems only while allowed, and a problem once", () => {
+    const analytics = new GoogleAnalyticsClient(ID, true);
+    const events = () => commands().filter(([name]) => name === "event");
+    analytics.count("login");
+    analytics.countProblem("map_load");
+    expect(events()).toEqual([]);
+
+    analytics.choose("allowed");
+    analytics.count("login");
+    analytics.countProblem("map_load");
+    analytics.countProblem("map_load");
+    analytics.countProblem("crash");
+    expect(events()).toEqual([
+      ["event", "login", undefined],
+      ["event", "exception", { description: "map_load", fatal: false }],
+      ["event", "exception", { description: "crash", fatal: true }],
+    ]);
+  });
+
   it("works for this page when the browser refuses storage", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("denied");

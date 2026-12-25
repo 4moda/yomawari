@@ -1,5 +1,5 @@
 import { createRoot, hydrateRoot } from "react-dom/client";
-import { analytics } from "./analytics";
+import { analytics, crashed } from "./analytics";
 import { AnalyticsNotice } from "./presentation/molecules/analytics-notice.component";
 import { AnalyticsProvider } from "./presentation/providers/analytics.provider";
 import { showRememberedTheme } from "./presentation/hooks/use-theme.hook";
@@ -35,10 +35,11 @@ if (import.meta.env.MODE !== "desktop" && window.location.pathname === "/") {
         </AnalyticsProvider>
       </I18nProvider>
     );
-    if (root.hasChildNodes()) hydrateRoot(root, page);
-    else createRoot(root).render(page);
+    if (root.hasChildNodes()) hydrateRoot(root, page, { onUncaughtError: crashed });
+    else createRoot(root, { onUncaughtError: crashed }).render(page);
   }
 } else {
   showRememberedTheme();
-  await import("./main");
+  // A file that no longer loads leaves the page blank too.
+  await import("./main").catch(crashed);
 }

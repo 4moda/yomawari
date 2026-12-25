@@ -118,6 +118,8 @@ describe("SettingsPage", () => {
       choice: () => "allowed",
       choose,
       forget: vi.fn(),
+      count: vi.fn(),
+      countProblem: vi.fn(),
       subscribe: () => () => undefined,
     };
     const { unmount } = show(fakeSettings(), fakeAuth(), analytics);
@@ -133,6 +135,25 @@ describe("SettingsPage", () => {
     await act(async () => {});
     fireEvent.click(category("General"));
     expect(screen.queryByRole("checkbox", { name: "Usage statistics" })).toBeNull();
+  });
+
+  it("counts an added channel, without its name, but not a refused one", async () => {
+    const count = vi.fn();
+    show(fakeSettings(), fakeAuth(), {
+      choice: () => "allowed",
+      choose: vi.fn(),
+      forget: vi.fn(),
+      count,
+      countProblem: vi.fn(),
+      subscribe: () => () => undefined,
+    });
+    const input = await screen.findByRole("combobox", { name: "Add an intel channel" });
+    const add = screen.getByRole("button", { name: "Add" });
+    fireEvent.click(add);
+    expect(count).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "North Intel" } });
+    fireEvent.click(add);
+    expect(count).toHaveBeenCalledExactlyOnceWith("add_intel_channel");
   });
 
   it("is a dialog with its title and close button, and loading text while fetching", () => {

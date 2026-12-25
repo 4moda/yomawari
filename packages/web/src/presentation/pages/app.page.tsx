@@ -36,6 +36,7 @@ import { IntelResumeBubble } from "../molecules/intel-resume-bubble.component";
 import { Notice } from "../molecules/notice.component";
 import { VolumeControl } from "../molecules/volume-control.component";
 import { MapSearch } from "../molecules/map-search.component";
+import { useAnalytics } from "../providers/analytics.provider";
 import { useAlertTools } from "../providers/alerts.provider";
 import { useIntelLogs } from "../providers/intel-logs.provider";
 import { ReportFeed } from "../organisms/report-feed.component";
@@ -265,12 +266,14 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     },
     [systemsById, goTo],
   );
+  const analytics = useAnalytics();
   const detachFeed = useCallback(() => {
     setNotice(null);
     void openWindow().then((opened) => {
-      if (!opened) setNotice("feed.window.blocked");
+      if (opened) analytics?.count("open_feed_window");
+      else setNotice("feed.window.blocked");
     });
-  }, [openWindow]);
+  }, [analytics, openWindow]);
   // In the page and, when open, in the feed's window.
   const alertStack = (
     <AlertStack

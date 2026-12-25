@@ -6,6 +6,7 @@ import { Button } from "../atoms/button.component";
 import { Input } from "../atoms/field.component";
 import { Heading } from "../atoms/heading.component";
 import { Text } from "../atoms/text.component";
+import { useAnalytics } from "../providers/analytics.provider";
 import styles from "./intel-channel-list.module.scss";
 
 const CONTROL_CHAR = /\p{Cc}/u;
@@ -62,6 +63,7 @@ export function IntelChannelList({
   onChange,
 }: IntelChannelListProps) {
   const { t } = useTranslation();
+  const analytics = useAnalytics();
   const inputId = useId();
   const helpId = useId();
   const errorId = useId();
@@ -99,6 +101,7 @@ export function IntelChannelList({
       return;
     }
     onChange([...channels, raw.trim()]);
+    analytics?.count("add_intel_channel");
     onDraftChange("");
     onErrorChange(null);
     resolvedInputRef.current?.focus();

@@ -1,5 +1,9 @@
-import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
-import type { Analytics, AnalyticsChoice } from "../../application/analytics.port";
+import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import type {
+  Analytics,
+  AnalyticsChoice,
+  AnalyticsProblem,
+} from "../../application/analytics.port";
 
 const AnalyticsContext = createContext<Analytics | null>(null);
 
@@ -16,6 +20,14 @@ export function AnalyticsProvider({
 
 export function useAnalytics(): Analytics | null {
   return useContext(AnalyticsContext);
+}
+
+/** Counts the problem while `failed` is true. */
+export function useCountProblem(problem: AnalyticsProblem, failed: boolean): void {
+  const analytics = useAnalytics();
+  useEffect(() => {
+    if (failed) analytics?.countProblem(problem);
+  }, [analytics, problem, failed]);
 }
 
 const never = () => () => undefined;

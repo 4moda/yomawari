@@ -10,3 +10,9 @@ export const analytics: Analytics | null =
   import.meta.env.MODE === "desktop"
     ? null
     : new GoogleAnalyticsClient(MEASUREMENT_ID, window.location.hostname === PUBLIC_HOST);
+
+/** React's `onUncaughtError`: the page went blank. The console still gets the error. */
+export function crashed(error: unknown): void {
+  analytics?.countProblem("crash");
+  reportError(error);
+}

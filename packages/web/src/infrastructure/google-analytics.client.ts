@@ -1,4 +1,9 @@
-import type { Analytics, AnalyticsChoice } from "../application/analytics.port";
+import type {
+  Analytics,
+  AnalyticsAction,
+  AnalyticsChoice,
+  AnalyticsProblem,
+} from "../application/analytics.port";
 
 const KEY = "yomawari.analytics";
 const EVE_LOGIN = "https://login.eveonline.com";
@@ -29,6 +34,7 @@ function cameFrom(): string {
 export class GoogleAnalyticsClient implements Analytics {
   private answer: AnalyticsChoice;
   private loaded = false;
+  private readonly problems = new Set<AnalyticsProblem>();
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -63,12 +69,30 @@ export class GoogleAnalyticsClient implements Analytics {
     this.change(null);
   };
 
+  readonly count = (action: AnalyticsAction): void => {
+    this.send(action);
+  };
+
+  readonly countProblem = (problem: AnalyticsProblem): void => {
+    if (this.problems.has(problem)) return;
+    if (this.send("exception", { description: problem, fatal: problem === "crash" })) {
+      this.problems.add(problem);
+    }
+  };
+
   readonly subscribe = (onChange: () => void): (() => void) => {
     this.listeners.add(onChange);
     return () => {
       this.listeners.delete(onChange);
     };
   };
+
+  /** False when the visitor or the site does not allow it: then nothing is even queued. */
+  private send(event: string, details?: object): boolean {
+    if (!this.publicSite || this.answer !== "allowed") return false;
+    gtag("event", event, details);
+    return true;
+  }
 
   private read(): AnalyticsChoice {
     try {

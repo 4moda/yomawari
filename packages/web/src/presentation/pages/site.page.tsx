@@ -4,8 +4,10 @@ import { useTranslation } from "react-i18next";
 import { streamSessionKey } from "../../application/activity-api.port";
 import type { LatestSnapshotSource } from "../../application/latest-snapshot.port";
 import { activeSession, loginSession, sessionKey } from "../hooks/use-auth.hook";
+import { useAnalytics } from "../providers/analytics.provider";
 import { useAuth } from "../providers/auth-api.provider";
 import { useAutoAnsiblex } from "../hooks/use-auto-ansiblex.hook";
+import { useCountLogin } from "../hooks/use-count-login.hook";
 import { useCurrentSettings } from "../hooks/use-current-settings.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { useTheme } from "../hooks/use-theme.hook";
@@ -63,6 +65,17 @@ export function SitePage({
   const signedIn = characterId !== null;
   const loggedIn = loginSession(auth.state) !== null;
   const asksTerms = loggedIn && !signedIn;
+  useCountLogin(loggedIn);
+  const analytics = useAnalytics();
+  const settingsOpen = signedIn && view === "settings";
+  useEffect(() => {
+    if (settingsOpen) analytics?.count("open_settings");
+  }, [analytics, settingsOpen]);
+  const acceptTerms = async () => {
+    const ok = await auth.acceptTerms();
+    if (ok) analytics?.count("accept_terms");
+    return ok;
+  };
   const loginLink = useRef<HTMLAnchorElement>(null);
   const wasLoggedIn = useRef(false);
   const [loggedOut, setLoggedOut] = useState(false);
@@ -147,7 +160,7 @@ export function SitePage({
             intelSessionKey={intelKey}
           />
         ) : about ? null : asksTerms ? (
-          <TermsPage onAccept={auth.acceptTerms} onLogOut={logOut} />
+          <TermsPage onAccept={acceptTerms} onLogOut={logOut} />
         ) : (
           <LoginPage
             state={auth.state}
