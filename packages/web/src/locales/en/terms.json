@@ -47,7 +47,7 @@
       "heading": "Usage statistics",
       "text": [
         "Only on the hosted site, and only if you allow it, Google Analytics counts visits, to show how many people use Intel Deck and what to improve. Nothing is loaded from Google Analytics before you allow it, and everything works without it.",
-        "Google then gets which page was opened (the home page or the map), the website you came from, how long the page was in view, your kind of device and browser, and your approximate region. It stores cookies with a random ID in your browser. Intel Deck does not send it your character, your location, the systems you look at or your chat logs, and does not use it for advertising.",
+        "Google then gets which page was opened (the home page or the map), the website you came from, how you used the page, your kind of device and browser, and your approximate region. It stores cookies with a random ID in your browser. Intel Deck does not send it your character, your location, the systems you look at or your chat logs, and does not use it for advertising.",
         "You can stop it at any time in Settings, under General: nothing more is sent, and the cookies are deleted. How Google uses the data: policies.google.com/technologies/partner-sites"
       ]
     },
