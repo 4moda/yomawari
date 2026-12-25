@@ -171,6 +171,7 @@ const options = {
   registerStorage,
   sso,
   webUrl,
+  analyticsMeasurementId: process.env["YOMAWARI_GA_MEASUREMENT_ID"],
   secureCookies: false,
   ...(rosterEnabled && !switchEnabled ? { experimentalAccountRoster: true as const } : {}),
   ...(ordinaryAccountEnabled ? { ordinaryLocalAccount: true as const } : {}),

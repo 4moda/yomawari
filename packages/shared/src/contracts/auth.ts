@@ -34,6 +34,8 @@ export interface EventStream {
 export interface AuthMeResponse {
   /** False when the server has no EVE SSO settings: the login cannot be used. */
   readonly loginAvailable: boolean;
+  /** Public Google Analytics ID of the site (ADR 0032). Left out when nothing is counted there. */
+  readonly analyticsMeasurementId?: string;
   readonly session: AuthSession | null;
   /**
    * The terms version the character accepted last, null for none. Left out without a session, and

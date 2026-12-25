@@ -118,6 +118,7 @@ const analytics: Analytics = {
   forget: () => undefined,
   count,
   countProblem: () => undefined,
+  configure: () => undefined,
   subscribe: () => () => undefined,
 };
 

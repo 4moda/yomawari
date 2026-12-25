@@ -60,6 +60,8 @@ export type AppAuth = AppStorage & {
   readonly secureCookies: boolean;
   /** Release tag reported by /api/health (defaults to "dev"). */
   readonly version?: string;
+  /** Google Analytics ID given to the web (ADR 0032). Empty or left out: nothing is counted. */
+  readonly analyticsMeasurementId?: string | undefined;
 };
 
 /**
@@ -73,6 +75,7 @@ export function createApiContainer(jumpGraphs: JumpGraphSource, auth: AppAuth): 
     sso: auth.sso,
     webUrl: auth.webUrl,
     ...(auth.version !== undefined ? { version: auth.version } : {}),
+    analyticsMeasurementId: auth.analyticsMeasurementId,
   });
   return container;
 }

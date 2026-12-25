@@ -26,6 +26,7 @@ async function show() {
     forget: vi.fn(),
     count: () => undefined,
     countProblem: () => undefined,
+    configure: () => undefined,
     subscribe: () => () => undefined,
   };
   const session = {

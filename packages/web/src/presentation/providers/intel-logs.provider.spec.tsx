@@ -56,6 +56,7 @@ const analytics: Analytics = {
   forget: () => undefined,
   count,
   countProblem,
+  configure: () => undefined,
   subscribe: () => () => undefined,
 };
 beforeEach(() => {

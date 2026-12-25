@@ -323,6 +323,13 @@ describe("AuthApiClient", () => {
     expect(result).toEqual({ kind: "ok", value: undefined });
   });
 
+  it("keeps the analytics ID, and stays usable when it has another shape", async () => {
+    const me = (analyticsMeasurementId: unknown) =>
+      new AuthApiClient(answering(200, { ...loggedIn, analyticsMeasurementId })).me();
+    expect(await me("G-TEST")).toMatchObject({ value: { analyticsMeasurementId: "G-TEST" } });
+    expect(await me(1)).toEqual({ kind: "ok", value: loggedIn });
+  });
+
   it("keeps the accepted terms version, also when there is none", async () => {
     for (const acceptedTermsVersion of ["2026-01-01", null]) {
       const body = { ...loggedIn, acceptedTermsVersion };

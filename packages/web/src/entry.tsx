@@ -1,5 +1,5 @@
 import { createRoot, hydrateRoot } from "react-dom/client";
-import { analytics, crashed } from "./analytics";
+import { analytics, configureAnalytics, crashed } from "./analytics";
 import { AnalyticsNotice } from "./presentation/molecules/analytics-notice.component";
 import { AnalyticsProvider } from "./presentation/providers/analytics.provider";
 import { showRememberedTheme } from "./presentation/hooks/use-theme.hook";
@@ -19,6 +19,9 @@ if (import.meta.env.MODE !== "desktop" && window.location.pathname === "/") {
   if (autoOpen && !window.location.hash) {
     window.location.replace("/map");
   } else {
+    // Now, or when the visitor allows it on this page. The page does not wait for it.
+    void configureAnalytics();
+    analytics?.subscribe(() => void configureAnalytics());
     const { LandingPage } = await import("./presentation/pages/landing.page");
     const root = document.getElementById("root");
     if (root === null) throw new Error("#root element is missing from index.html");
@@ -41,5 +44,9 @@ if (import.meta.env.MODE !== "desktop" && window.location.pathname === "/") {
 } else {
   showRememberedTheme();
   // A file that no longer loads leaves the page blank too.
-  await import("./main").catch(crashed);
+  await import("./main").catch(async (error: unknown) => {
+    // The session was not read either, so the crash needs the setting first.
+    await configureAnalytics();
+    crashed(error);
+  });
 }

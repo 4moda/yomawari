@@ -2,7 +2,9 @@ import { createElement, type ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TERMS_VERSION } from "@yomawari/shared/terms";
+import type { Analytics } from "../../application/analytics.port";
 import type { AuthApi } from "../../application/auth-api.port";
+import { AnalyticsProvider } from "../providers/analytics.provider";
 import { AuthApiProvider, useAuth } from "../providers/auth-api.provider";
 import { activeSession, AUTH_RETRY_MAX_MS, AUTH_RETRY_MS, loginSession } from "./use-auth.hook";
 
@@ -42,6 +44,41 @@ function meOnce() {
 describe("useAuth", () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("gives the analytics ID of the answer to the statistics, before the login shows", async () => {
+    const configure = vi.fn();
+    const analytics: Analytics = {
+      choice: () => "allowed",
+      choose: () => undefined,
+      forget: () => undefined,
+      count: () => undefined,
+      countProblem: () => undefined,
+      configure,
+      subscribe: () => () => undefined,
+    };
+    const value = { ...pilot, analyticsMeasurementId: "G-TEST" };
+    const api: AuthApi = {
+      me: () => Promise.resolve({ kind: "ok", value }),
+      logout: () => Promise.reject(new Error("not used")),
+    };
+    const shown: number[] = [];
+    renderHook(
+      () => {
+        if (loginSession(useAuth().state) !== null) shown.push(configure.mock.calls.length);
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(AnalyticsProvider, {
+            analytics,
+            children: createElement(AuthApiProvider, { api, children }),
+          }),
+      },
+    );
+    await waitFor(() => {
+      expect(shown[0]).toBe(1);
+    });
+    expect(configure).toHaveBeenCalledExactlyOnceWith("G-TEST");
   });
 
   it("asks again after a failure, waiting twice as long each time, until it is answered", async () => {

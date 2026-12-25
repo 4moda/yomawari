@@ -39,7 +39,12 @@ export default defineConfig({
       command: "yarn workspace @yomawari/server exec tsx test/main.ts",
       url: `http://localhost:${String(API_PORT)}${SWITCH_FIXTURE ? "/api/v1/sessions/current" : "/api/health"}`,
       reuseExistingServer: false,
-      env: { PORT: String(API_PORT), YOMAWARI_E2E_WEB_URL: cloud ? WEB_URL + "/map" : WEB_URL },
+      env: {
+        PORT: String(API_PORT),
+        YOMAWARI_E2E_WEB_URL: cloud ? WEB_URL + "/map" : WEB_URL,
+        // Not a real one: the test that allows the statistics answers Google's address itself.
+        YOMAWARI_GA_MEASUREMENT_ID: cloud ? "G-TEST" : "",
+      },
     },
     {
       command: `yarn ${cloud ? "build" : "build:desktop"} && yarn preview --port ${String(WEB_PORT)} --strictPort`,

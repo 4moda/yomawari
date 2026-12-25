@@ -59,6 +59,10 @@ Mappings:
   LoggingByPhase:
     dev: { ApplicationLogLevel: DEBUG }
     prd: { ApplicationLogLevel: INFO }
+  # Google Analytics (ADR 0032). The ID is public. Empty: nothing is counted.
+  AnalyticsByPhase:
+    dev: { MeasurementId: "" }
+    prd: { MeasurementId: "G-KMFLQG69NS" }
   ApiReservedConcurrency:
     ap-northeast-1:
       dev: "30"
@@ -126,6 +130,8 @@ Resources:
             Ref: SessionRefreshTokenKeyArn
           EVE_SSO_CLIENT_SECRET_PARAMETER_NAME:
             Fn::Sub: "/eve/yomawari/${Phase}/eve-sso-client-secret"
+          YOMAWARI_GA_MEASUREMENT_ID:
+            Fn::FindInMap: [AnalyticsByPhase, { Ref: Phase }, MeasurementId]
       Code:
         S3Bucket:
           Ref: ArtifactsBucketName

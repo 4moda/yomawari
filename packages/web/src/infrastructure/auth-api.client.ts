@@ -33,6 +33,7 @@ import type { ApiResult } from "../application/api-result.port";
 const authMeSchema: z.ZodType<AuthMeResponse> = z
   .object({
     loginAvailable: z.boolean(),
+    analyticsMeasurementId: z.string().optional().catch(undefined),
     acceptedTermsVersion: z.string().nullable().optional(),
     rosterAvailable: z.literal(true).optional(),
     accountSetupAvailable: z.literal(true).optional().catch(undefined),
@@ -56,6 +57,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
   })
   .transform(
     ({
+      analyticsMeasurementId,
       acceptedTermsVersion,
       rosterAvailable,
       accountSetupAvailable,
@@ -76,6 +78,7 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
         selectionGeneration !== undefined;
       return {
         ...me,
+        ...(analyticsMeasurementId === undefined ? {} : { analyticsMeasurementId }),
         ...(acceptedTermsVersion === undefined ? {} : { acceptedTermsVersion }),
         ...(rosterAvailable ? { rosterAvailable } : {}),
         ...(me.loginAvailable && me.session !== null && !rosterAvailable && accountSetupAvailable

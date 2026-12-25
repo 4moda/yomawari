@@ -6,6 +6,11 @@ const scripts = () => document.head.querySelectorAll('script[src*="googletagmana
 const disabled = () => Reflect.get(window, `ga-disable-${ID}`) as unknown;
 const commands = () =>
   (window.dataLayer ?? []).map((command) => Array.from<unknown>(command as IArguments));
+const client = () => {
+  const analytics = new GoogleAnalyticsClient();
+  analytics.configure(ID);
+  return analytics;
+};
 const cameFrom = (referrer: string) =>
   vi.spyOn(document, "referrer", "get").mockReturnValue(referrer);
 
@@ -23,14 +28,14 @@ describe("GoogleAnalyticsClient", () => {
   });
 
   it("loads nothing from Google until the visitor allows it", () => {
-    const analytics = new GoogleAnalyticsClient(ID, true);
+    const analytics = client();
     expect(analytics.choice()).toBeNull();
     expect(scripts()).toHaveLength(0);
 
     analytics.choose("refused");
     expect(scripts()).toHaveLength(0);
     expect(disabled()).toBe(true);
-    expect(new GoogleAnalyticsClient(ID, true).choice()).toBe("refused");
+    expect(client().choice()).toBe("refused");
 
     analytics.choose("allowed");
     expect(scripts()).toHaveLength(1);
@@ -39,7 +44,7 @@ describe("GoogleAnalyticsClient", () => {
 
   it("sends the page without its query and hash, and only the origin of the site before", () => {
     cameFrom("https://forum.example.test/thread?user=1");
-    new GoogleAnalyticsClient(ID, true).choose("allowed");
+    client().choose("allowed");
 
     // The options come first: gtag.js does not wait for those of `config`.
     expect(commands().map(([name]) => name)).toEqual(["consent", "set", "js", "config"]);
@@ -59,13 +64,13 @@ describe("GoogleAnalyticsClient", () => {
     "does not count %j as a site the visitor came from",
     (referrer) => {
       cameFrom(referrer === "SAME" ? `${window.location.origin}/` : referrer);
-      new GoogleAnalyticsClient(ID, true).choose("allowed");
+      client().choose("allowed");
       expect(commands()).toContainEqual(["set", expect.objectContaining({ page_referrer: "" })]);
     },
   );
 
   it("stops and deletes its cookies when the answer is taken back, here or in another tab", () => {
-    const analytics = new GoogleAnalyticsClient(ID, true);
+    const analytics = client();
     const changed = vi.fn();
     const unsubscribe = analytics.subscribe(changed);
     analytics.choose("allowed");
@@ -93,16 +98,36 @@ describe("GoogleAnalyticsClient", () => {
     expect(changed).toHaveBeenCalledTimes(4);
   });
 
-  it("keeps the answer but sends nothing away from the public site", () => {
-    const analytics = new GoogleAnalyticsClient(ID, false);
+  it.each([undefined, "", "UA-1", "G-1&x=2"])(
+    "keeps the answer but sends nothing with %j as the ID",
+    (id) => {
+      const analytics = new GoogleAnalyticsClient();
+      analytics.configure(id);
+      analytics.choose("allowed");
+      analytics.count("login");
+      expect(analytics.choice()).toBe("allowed");
+      expect(scripts()).toHaveLength(0);
+      expect(window.dataLayer).toBeUndefined();
+    },
+  );
+
+  it("starts once the setting arrives, also after the answer", () => {
+    const analytics = new GoogleAnalyticsClient();
     analytics.choose("allowed");
-    expect(analytics.choice()).toBe("allowed");
     expect(scripts()).toHaveLength(0);
-    expect(window.dataLayer).toBeUndefined();
+    analytics.configure(ID);
+    analytics.configure(ID);
+    expect(scripts()).toHaveLength(1);
+  });
+
+  it("deletes left cookies without the setting too", () => {
+    document.cookie = "_ga=1; Path=/";
+    new GoogleAnalyticsClient().choose("refused");
+    expect(document.cookie).not.toContain("_ga");
   });
 
   it("counts actions and problems only while allowed, and a problem once", () => {
-    const analytics = new GoogleAnalyticsClient(ID, true);
+    const analytics = client();
     const events = () => commands().filter(([name]) => name === "event");
     analytics.count("login");
     analytics.countProblem("map_load");
@@ -127,7 +152,7 @@ describe("GoogleAnalyticsClient", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("denied");
     });
-    const analytics = new GoogleAnalyticsClient(ID, true);
+    const analytics = client();
     expect(analytics.choice()).toBeNull();
     analytics.choose("refused");
     expect(analytics.choice()).toBe("refused");

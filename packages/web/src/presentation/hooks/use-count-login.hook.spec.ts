@@ -12,6 +12,7 @@ const analytics: Analytics = {
   forget: () => undefined,
   count,
   countProblem: () => undefined,
+  configure: () => undefined,
   subscribe: () => () => undefined,
 };
 const wrapper = ({ children }: { readonly children: ReactNode }) =>

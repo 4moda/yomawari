@@ -125,17 +125,7 @@ test.describe("usage statistics", () => {
 
   test("nothing goes to Google before the visitor allows it, nor after stopping it", async ({
     page,
-    baseURL,
   }) => {
-    // The statistics work only under the public address: it is answered by the test's own server.
-    const site = "https://intel.evetool.space";
-    await page.route(`${site}/**`, async (route) => {
-      const url = route
-        .request()
-        .url()
-        .replace(site, baseURL ?? "");
-      await route.fulfill({ response: await route.fetch({ url }) });
-    });
     const google: string[] = [];
     await page.route(/google(tagmanager|-analytics)\.com/, (route) => {
       google.push(route.request().url());
@@ -144,21 +134,31 @@ test.describe("usage statistics", () => {
         body: 'document.cookie = "_ga=1; Path=/"',
       });
     });
+    const settings: (string | undefined)[] = [];
+    page.on("request", async (request) => {
+      if (request.url().endsWith("/api/v1/sessions/current"))
+        settings.push((await request.allHeaders())["cookie"]);
+    });
     const question = page.getByRole("region", { name: "Cookies" });
 
-    await page.goto(`${site}/`);
+    await page.goto("/");
     await expect(question).toBeVisible();
     await expect(page).toHaveScreenshot("analytics-notice.png");
+    // The home page does not even ask the server for the setting.
+    expect(settings).toEqual([]);
     await page.getByRole("link", { name: "Launch Intel Map" }).first().click();
-    await expect(page).toHaveURL(`${site}/map`);
+    await expect(page).toHaveURL("/map");
     await expect(page.locator("h1")).toBeVisible();
     expect(google).toEqual([]);
 
-    await page.goto(`${site}/`);
+    await page.goto("/");
+    settings.length = 0;
     await question.getByRole("button", { name: "Accept all" }).click();
     await expect(question).toBeHidden();
     await expect.poll(() => google.length).toBe(1);
-    expect(google[0]).toMatch(/gtag\/js\?id=G-/);
+    expect(google[0]).toMatch(/gtag\/js\?id=G-TEST$/);
+    // Asked once, without the cookies of the login.
+    expect(settings).toEqual([undefined]);
     await expect.poll(() => page.evaluate(() => document.cookie)).toContain("_ga=1");
 
     // The answer is kept; refusing afterwards deletes the cookie and loads nothing any more.
@@ -170,8 +170,25 @@ test.describe("usage statistics", () => {
     await expect(question).toBeHidden();
     expect(await page.evaluate(() => document.cookie)).not.toContain("_ga");
     expect(google).toHaveLength(1);
-    // The map may still have been loading through the first route.
-    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
+
+  test("the map takes the setting from the session it reads anyway", async ({ page }) => {
+    const google: string[] = [];
+    await page.route(/google(tagmanager|-analytics)\.com/, (route) => {
+      google.push(route.request().url());
+      return route.fulfill({ contentType: "text/javascript", body: "" });
+    });
+    await page.addInitScript(() => {
+      localStorage.setItem("yomawari.analytics", "allowed");
+    });
+    let sessions = 0;
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/v1/sessions/current")) sessions++;
+    });
+    await page.goto("/map");
+    await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
+    await expect.poll(() => google).toHaveLength(1);
+    expect(sessions).toBe(1);
   });
 
   test("the login page asks too, and the settings can change the answer", async ({ page }) => {
