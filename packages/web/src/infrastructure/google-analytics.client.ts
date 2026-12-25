@@ -29,18 +29,16 @@ function cameFrom(): string {
 
 /**
  * Google Analytics 4 (ADR 0032). Its script is loaded only after the visitor allowed it, and only
- * on the public site: elsewhere the answer is kept, but nothing is sent.
+ * where the server gives a measurement ID: elsewhere the answer is kept, but nothing is sent.
  */
 export class GoogleAnalyticsClient implements Analytics {
   private answer: AnalyticsChoice;
+  private measurementId: string | null = null;
   private loaded = false;
   private readonly problems = new Set<AnalyticsProblem>();
   private readonly listeners = new Set<() => void>();
 
-  constructor(
-    private readonly measurementId: string,
-    private readonly publicSite: boolean,
-  ) {
+  constructor() {
     this.answer = this.read();
     // Another tab of this browser changed the answer (a null key: it cleared everything).
     window.addEventListener("storage", ({ key }) => {
@@ -48,6 +46,13 @@ export class GoogleAnalyticsClient implements Analytics {
     });
     this.apply();
   }
+
+  readonly configure = (measurementId: string | undefined): void => {
+    // It becomes a part of the script's address.
+    if (this.measurementId !== null || !/^G-[A-Z0-9]+$/.test(measurementId ?? "")) return;
+    this.measurementId = measurementId ?? null;
+    this.apply();
+  };
 
   readonly choice = (): AnalyticsChoice => this.answer;
 
@@ -89,7 +94,7 @@ export class GoogleAnalyticsClient implements Analytics {
 
   /** False when the visitor or the site does not allow it: then nothing is even queued. */
   private send(event: string, details?: object): boolean {
-    if (!this.publicSite || this.answer !== "allowed") return false;
+    if (this.measurementId === null || this.answer !== "allowed") return false;
     gtag("event", event, details);
     return true;
   }
@@ -111,15 +116,16 @@ export class GoogleAnalyticsClient implements Analytics {
   }
 
   private apply(): void {
-    if (!this.publicSite) return;
     const allowed = this.answer === "allowed";
+    // Also without an ID: an earlier page may have left them.
+    if (!allowed) this.deleteCookies();
+    if (this.measurementId === null) return;
     // Google's switch: while true, gtag.js sends nothing and sets no cookies.
     Reflect.set(window, `ga-disable-${this.measurementId}`, !allowed);
-    if (allowed) this.load();
-    else this.deleteCookies();
+    if (allowed) this.load(this.measurementId);
   }
 
-  private load(): void {
+  private load(measurementId: string): void {
     if (this.loaded) return;
     this.loaded = true;
     gtag("consent", "default", {
@@ -139,10 +145,10 @@ export class GoogleAnalyticsClient implements Analytics {
       cookie_domain: "none",
     });
     gtag("js", new Date());
-    gtag("config", this.measurementId);
+    gtag("config", measurementId);
     const script = document.createElement("script");
     script.async = true;
-    script.src = `https://www.googletagmanager.com/gtag/js?id=${this.measurementId}`;
+    script.src = `https://www.googletagmanager.com/gtag/js?id=${measurementId}`;
     document.head.append(script);
   }
 

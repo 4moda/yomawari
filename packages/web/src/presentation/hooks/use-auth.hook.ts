@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { AuthMeResponse, AuthSession } from "@yomawari/shared/auth";
 import { TERMS_VERSION } from "@yomawari/shared/terms";
 import type { AuthApi } from "../../application/auth-api.port";
+import { useAnalytics } from "../providers/analytics.provider";
 
 /** The wait before asking who is logged in again after a failure; it doubles each time. */
 export const AUTH_RETRY_MS = 1_000;
@@ -57,6 +58,7 @@ export function sessionKey(session: AuthSession): string {
  * A failed log out keeps the last state: the session may still be there, and the caller says so.
  */
 export function useAuthState(api: AuthApi): Auth {
+  const analytics = useAnalytics();
   const [state, setState] = useState<AuthState>({ status: "loading" });
   const [loggingOutFor, setLoggingOutFor] = useState<AuthSession | null>(null);
 
@@ -68,6 +70,8 @@ export function useAuthState(api: AuthApi): Auth {
       if (!current) return;
       if (result?.kind === "ok") {
         const value = result.value;
+        // Before the state: what it shows may already count something.
+        analytics?.configure(value.analyticsMeasurementId);
         const expiresAt = Date.parse(value.session?.expiresAt ?? "");
         setState({
           status: "ok",
@@ -83,7 +87,7 @@ export function useAuthState(api: AuthApi): Auth {
       current = false;
       clearTimeout(timer);
     };
-  }, [api]);
+  }, [api, analytics]);
 
   const session = loginSession(state);
   useEffect(() => {

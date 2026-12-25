@@ -18,6 +18,8 @@ export type AnalyticsProblem =
 
 /** Counts visits, only while the choice is "allowed" (ADR 0032). */
 export interface Analytics {
+  /** The site's setting from the server. Nothing is sent before it, nor when the site has none. */
+  readonly configure: (measurementId: string | undefined) => void;
   readonly choice: () => AnalyticsChoice;
   readonly choose: (choice: "allowed" | "refused") => void;
   /** Forgets the answer: nothing is counted until the visitor is asked again. */

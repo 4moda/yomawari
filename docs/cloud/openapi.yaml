@@ -439,6 +439,9 @@ components:
       required: [loginAvailable, session]
       properties:
         loginAvailable: { type: boolean }
+        analyticsMeasurementId:
+          type: string
+          description: Public Google Analytics ID of the site (ADR 0032). Left out when nothing is counted there
         session:
           allOf:
             - { $ref: "#/components/schemas/Session" }

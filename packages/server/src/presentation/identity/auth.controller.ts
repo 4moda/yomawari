@@ -28,6 +28,10 @@ import type {
 } from "@yomawari/shared/domain/identity/session.entity";
 
 export const AUTH_WEB_URL_TOKEN = createToken<string>("identity.AuthWebUrl");
+/** Public setting for the web: the Google Analytics ID, null to count nothing (ADR 0032). */
+export const ANALYTICS_MEASUREMENT_ID_TOKEN = createToken<string | null>(
+  "identity.AnalyticsMeasurementId",
+);
 
 /** The values of the two auth cookies a request carried (ADR 0010); the routes read them. */
 export interface AuthCookieValues {
@@ -81,6 +85,8 @@ export class AuthController {
     @inject(AUTH_WEB_URL_TOKEN) private readonly webUrl: string,
     @inject(ESI_TOKEN_USECASE_TOKEN)
     private readonly esiTokens: Pick<EsiTokenUseCase, "getAccessToken"> | null = null,
+    @inject(ANALYTICS_MEASUREMENT_ID_TOKEN)
+    private readonly analyticsMeasurementId: string | null = null,
   ) {}
 
   startLogin(): LoginStart | ApiErrorResponse {
@@ -191,6 +197,9 @@ export class AuthController {
     return {
       body: {
         loginAvailable: this.login !== null,
+        ...(this.analyticsMeasurementId === null
+          ? {}
+          : { analyticsMeasurementId: this.analyticsMeasurementId }),
         ...(session !== null && localRoster && (await localRoster.hasBinding(session))
           ? { rosterAvailable: true as const }
           : {}),

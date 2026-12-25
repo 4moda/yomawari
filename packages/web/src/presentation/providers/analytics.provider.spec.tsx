@@ -10,6 +10,7 @@ const allowed: Analytics = {
   forget: () => undefined,
   count: () => undefined,
   countProblem: () => undefined,
+  configure: () => undefined,
   subscribe: () => () => undefined,
 };
 

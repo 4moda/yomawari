@@ -120,6 +120,7 @@ describe("SettingsPage", () => {
       forget: vi.fn(),
       count: vi.fn(),
       countProblem: vi.fn(),
+      configure: vi.fn(),
       subscribe: () => () => undefined,
     };
     const { unmount } = show(fakeSettings(), fakeAuth(), analytics);
@@ -145,6 +146,7 @@ describe("SettingsPage", () => {
       forget: vi.fn(),
       count,
       countProblem: vi.fn(),
+      configure: vi.fn(),
       subscribe: () => () => undefined,
     });
     const input = await screen.findByRole("combobox", { name: "Add an intel channel" });
