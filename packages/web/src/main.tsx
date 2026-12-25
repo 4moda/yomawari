@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { analytics } from "./analytics";
 import { ActivityApiClient } from "./infrastructure/activity-api.client";
 import { AuthApiClient } from "./infrastructure/auth-api.client";
 import { DiplomacyApiClient } from "./infrastructure/diplomacy-api.client";
@@ -19,6 +20,7 @@ import { ActiveTabPage } from "./presentation/pages/active-tab.page";
 import { SitePage } from "./presentation/pages/site.page";
 import { ActivityApiProvider } from "./presentation/providers/activity-api.provider";
 import { AlertsProvider } from "./presentation/providers/alerts.provider";
+import { AnalyticsProvider } from "./presentation/providers/analytics.provider";
 import { AuthApiProvider } from "./presentation/providers/auth-api.provider";
 import { DiplomacyApiProvider } from "./presentation/providers/diplomacy-api.provider";
 import { GameClientApiProvider } from "./presentation/providers/game-client-api.provider";
@@ -44,43 +46,45 @@ const intelSession = createIntelSession(standings, localIntel);
 createRoot(root).render(
   <StrictMode>
     <I18nProvider>
-      <ActiveTabPage>
-        <AuthApiProvider api={auth}>
-          <SettingsApiProvider api={new SettingsApiClient()}>
-            <JumpBridgesApiProvider api={new JumpBridgesApiClient()}>
-              <DiplomacyApiProvider api={new DiplomacyApiClient(standings)}>
-                <ActivityApiProvider
-                  api={new ActivityApiClient(undefined, standings, auth.takeInitialStream)}
-                >
-                  <LocationApiProvider api={new LocationApiClient()}>
-                    <UniverseSourceProvider source={universe}>
-                      <IntelLogsProvider
-                        folders={new BrowserLogFolders()}
-                        api={intelSession.ingestApi}
-                        timer={new WorkerPollTimer()}
-                      >
-                        <IntelApiProvider api={intelSession.intelApi}>
-                          <AlertsProvider
-                            timer={new WorkerPollTimer()}
-                            sound={new WebAudioAlertSound()}
-                          >
-                            <GameClientApiProvider api={new GameClientApiClient()}>
-                              <SitePage
-                                setIntelOwner={intelSession.setSession}
-                                latestSnapshotSource={loadLatestSnapshot}
-                              />
-                            </GameClientApiProvider>
-                          </AlertsProvider>
-                        </IntelApiProvider>
-                      </IntelLogsProvider>
-                    </UniverseSourceProvider>
-                  </LocationApiProvider>
-                </ActivityApiProvider>
-              </DiplomacyApiProvider>
-            </JumpBridgesApiProvider>
-          </SettingsApiProvider>
-        </AuthApiProvider>
-      </ActiveTabPage>
+      <AnalyticsProvider analytics={analytics}>
+        <ActiveTabPage>
+          <AuthApiProvider api={auth}>
+            <SettingsApiProvider api={new SettingsApiClient()}>
+              <JumpBridgesApiProvider api={new JumpBridgesApiClient()}>
+                <DiplomacyApiProvider api={new DiplomacyApiClient(standings)}>
+                  <ActivityApiProvider
+                    api={new ActivityApiClient(undefined, standings, auth.takeInitialStream)}
+                  >
+                    <LocationApiProvider api={new LocationApiClient()}>
+                      <UniverseSourceProvider source={universe}>
+                        <IntelLogsProvider
+                          folders={new BrowserLogFolders()}
+                          api={intelSession.ingestApi}
+                          timer={new WorkerPollTimer()}
+                        >
+                          <IntelApiProvider api={intelSession.intelApi}>
+                            <AlertsProvider
+                              timer={new WorkerPollTimer()}
+                              sound={new WebAudioAlertSound()}
+                            >
+                              <GameClientApiProvider api={new GameClientApiClient()}>
+                                <SitePage
+                                  setIntelOwner={intelSession.setSession}
+                                  latestSnapshotSource={loadLatestSnapshot}
+                                />
+                              </GameClientApiProvider>
+                            </AlertsProvider>
+                          </IntelApiProvider>
+                        </IntelLogsProvider>
+                      </UniverseSourceProvider>
+                    </LocationApiProvider>
+                  </ActivityApiProvider>
+                </DiplomacyApiProvider>
+              </JumpBridgesApiProvider>
+            </SettingsApiProvider>
+          </AuthApiProvider>
+        </ActiveTabPage>
+      </AnalyticsProvider>
     </I18nProvider>
   </StrictMode>,
 );

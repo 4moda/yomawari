@@ -53,6 +53,7 @@
 | 持ち主 | `OwnerId` | 設定や Ansiblex などの持ち主を示すキー（shared-kernel）。今はログインしたキャラクター（`character:<CharacterId>`） |
 | 設定 | `Settings` | 持ち主ごとの設定（インテルのチャンネル名、見張りの範囲、表示の言語、敵の報告を残す時間）。時刻は EVE Time（UTC）に固定 |
 | 利用規約への同意 | `TermsAcceptance` | 持ち主が同意した利用規約の版と日時。今の版に同意するまで地図を使えない |
+| 計測の同意 | `AnalyticsChoice` | 利用状況を Google Analytics で数えてよいかの答え。ブラウザーごとに覚え、答えるまでは数えない |
 | 保存データの削除 | `DeleteSavedData` | 本人の設定、Ansiblex、同意の記録、セッションを server から消してログアウトすること |
 | 持ち主の識別子 | `CharacterOwner` / `ownerHash` | EVE がキャラクターと EVE アカウントの組ごとに返す値。前回のログインと違えば、キャラクターが譲渡されたとみなす |
 | 保存データの期限 | `OwnedDataLifetime` | クラウドの設定、Ansiblex、同意の記録を、最後のログインか変更から 1 年で消す決まり |

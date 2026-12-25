@@ -32,6 +32,7 @@ import {
 import { TermsDialog } from "../organisms/terms-dialog.component";
 import { DeleteSavedData } from "../organisms/delete-saved-data.component";
 import { IntelLogSettings } from "../organisms/intel-log-settings.component";
+import { useAnalytics, useAnalyticsChoice } from "../providers/analytics.provider";
 import { useAlertTools } from "../providers/alerts.provider";
 import { useAuth } from "../providers/auth-api.provider";
 import { useIntelLogs } from "../providers/intel-logs.provider";
@@ -68,6 +69,10 @@ function SettingsFields({ category, settings, onChange }: SettingsFieldsProps) {
   const alertJumpsHelpId = useId();
   const alertSoundId = useId();
   const alertSoundHelpId = useId();
+  const analyticsId = useId();
+  const analyticsHelpId = useId();
+  const analytics = useAnalytics();
+  const analyticsChoice = useAnalyticsChoice();
   const localeId = useId();
   const localeHelpId = useId();
   const themeId = useId();
@@ -293,6 +298,28 @@ function SettingsFields({ category, settings, onChange }: SettingsFieldsProps) {
             </Select>
           </div>
         </div>
+
+        {analytics !== null && (
+          <div className={styles.field}>
+            <div className={styles.check}>
+              <input
+                id={analyticsId}
+                type="checkbox"
+                checked={analyticsChoice === "allowed"}
+                aria-describedby={analyticsHelpId}
+                onChange={(event) => {
+                  analytics.choose(event.target.checked ? "allowed" : "refused");
+                }}
+              />
+              <Text as="label" strong htmlFor={analyticsId}>
+                {t("analytics.title")}
+              </Text>
+            </div>
+            <Text id={analyticsHelpId} size="medium" tone="muted">
+              {t("analytics.help")}
+            </Text>
+          </div>
+        )}
       </div>
     </div>
   );

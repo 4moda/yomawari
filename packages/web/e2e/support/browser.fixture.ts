@@ -10,10 +10,17 @@ export const mockEventStream = {
 
 // A selected system asks for its statistics, killmails and sovereignty, which would reach ESI and
 // zKillboard through the E2E server. Nothing happened anywhere, unless a test says otherwise.
-export const test = base.extend<{ guide: "open" | "closed" }>({
+export const test = base.extend<{ guide: "open" | "closed"; analytics: "asks" | "refused" }>({
   // The first-time guide covers part of the feed; its own test opens it (test.use).
   guide: ["closed", { option: true }],
-  page: async ({ page, guide }, use) => {
+  // The question about usage statistics covers the bottom of the home page; its own test answers it.
+  analytics: ["refused", { option: true }],
+  page: async ({ page, guide, analytics }, use) => {
+    if (analytics === "refused") {
+      await page.addInitScript(() => {
+        localStorage.setItem("yomawari.analytics", "refused");
+      });
+    }
     if (guide === "closed") {
       await page.addInitScript(() => {
         localStorage.setItem("yomawari.guide", "closed");

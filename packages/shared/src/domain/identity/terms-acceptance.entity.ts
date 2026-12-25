@@ -5,7 +5,7 @@ import type { OwnerId } from "../shared-kernel/owner-id.value";
  * packages/web/src/locales/en/terms.json: when its meaning changes, change this date in the same
  * pull request, and everyone is asked again.
  */
-export const TERMS_VERSION = "2026-12-23";
+export const TERMS_VERSION = "2026-12-25";
 
 /** That an owner accepted a version of the terms (the aggregate in docs/domain/contexts.md). */
 export interface TermsAcceptance {
