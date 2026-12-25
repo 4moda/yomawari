@@ -788,11 +788,12 @@ jobs:
           parameters: |
             PrimaryVersion=${{ fromJSON(steps.version.outputs.stack-outputs).VersionNumber }}
       # dev reads the Feed for 6 hours after each deployment. prd never stops (empty EndDate).
+      # CloudFormation accepts only a time with milliseconds.
       - name: Decide when the Feed schedule stops
         id: schedule
         run: |
           end_date=""
-          if [ "$PHASE" = dev ]; then end_date=$(date -u -d '+6 hours' +%Y-%m-%dT%H:%M:%SZ); fi
+          if [ "$PHASE" = dev ]; then end_date=$(date -u -d '+6 hours' +%Y-%m-%dT%H:%M:%S.000Z); fi
           echo "end-date=$end_date" >> "$GITHUB_OUTPUT"
       - name: Apply Feed schedule
         uses: ./.github/actions/apply-cloudformation-stack
