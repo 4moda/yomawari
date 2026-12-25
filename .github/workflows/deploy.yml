@@ -787,6 +787,13 @@ jobs:
           template-file: infra/ph/lambda-alias-feed.template.yaml
           parameters: |
             PrimaryVersion=${{ fromJSON(steps.version.outputs.stack-outputs).VersionNumber }}
+      # dev reads the Feed for 6 hours after each deployment. prd never stops (empty EndDate).
+      - name: Decide when the Feed schedule stops
+        id: schedule
+        run: |
+          end_date=""
+          if [ "$PHASE" = dev ]; then end_date=$(date -u -d '+6 hours' +%Y-%m-%dT%H:%M:%SZ); fi
+          echo "end-date=$end_date" >> "$GITHUB_OUTPUT"
       - name: Apply Feed schedule
         uses: ./.github/actions/apply-cloudformation-stack
         with:
@@ -794,6 +801,8 @@ jobs:
           stack: eve-yomawari-${{ env.PHASE }}-eventbridge-scheduler-feed
           role-arn: *feed-role
           template-file: infra/ph/eventbridge-scheduler-feed.template.yaml
+          parameters: |
+            EndDate=${{ steps.schedule.outputs.end-date }}
 
   static-data:
     name: Deploy static data

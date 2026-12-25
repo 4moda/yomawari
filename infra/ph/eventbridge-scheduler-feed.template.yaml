@@ -1,18 +1,24 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  Phase Feed schedule (prd every minute; dev every 5 minutes, off until enabled by hand). Apply only after
+  Phase Feed schedule (prd every minute; dev every 5 minutes until EndDate). Apply only after
   lambda-alias-feed creates the live alias (not the API Lambda).
 
 Parameters:
   Phase:
     Type: String
     AllowedValues: [dev, prd]
+  EndDate:
+    Type: String
+    Description: UTC time when the schedule stops. Empty means never.
+
+Conditions:
+  HasEndDate: !Not [!Equals [!Ref EndDate, ""]]
 
 Mappings:
   # lambda-function-feed.template.yaml must declare the same interval per Phase.
   Cadence:
-    dev: { ScheduleExpression: rate(5 minutes), State: DISABLED }
-    prd: { ScheduleExpression: rate(1 minute), State: ENABLED }
+    dev: { ScheduleExpression: rate(5 minutes) }
+    prd: { ScheduleExpression: rate(1 minute) }
 
 Resources:
   FeedScheduleGroup:
@@ -31,7 +37,8 @@ Resources:
       # CloudFormation takes this name as unique in the account, even across groups.
       Name: !Sub eve-yomawari-${Phase}-read-feed
       GroupName: { Ref: FeedScheduleGroup }
-      State: !FindInMap [Cadence, !Ref Phase, State]
+      State: ENABLED
+      EndDate: !If [HasEndDate, !Ref EndDate, !Ref AWS::NoValue]
       ScheduleExpression: !FindInMap [Cadence, !Ref Phase, ScheduleExpression]
       FlexibleTimeWindow: { Mode: "OFF" }
       Target:
