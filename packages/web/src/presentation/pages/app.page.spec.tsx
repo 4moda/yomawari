@@ -25,6 +25,8 @@ import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { AppPage } from "./app.page";
+import type { Analytics } from "../../application/analytics.port";
+import { AnalyticsProvider } from "../providers/analytics.provider";
 
 const jita = {
   id: 30000142,
@@ -257,6 +259,16 @@ const intel: IntelApi = {
     }),
 };
 
+const count = vi.fn();
+const analytics: Analytics = {
+  choice: () => "allowed",
+  choose: () => undefined,
+  forget: () => undefined,
+  count,
+  countProblem: () => undefined,
+  subscribe: () => () => undefined,
+};
+
 function TestAppPage() {
   const auth = useAuth();
   const loginFailed = useLoginFailed();
@@ -274,27 +286,29 @@ function show(
   render(<TestAppPage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
-        <GameClientApiProvider api={noGame}>
-          <AuthApiProvider api={auth}>
-            <SettingsApiProvider api={fakeSettings()}>
-              <JumpBridgesApiProvider api={jumpBridges}>
-                <DiplomacyApiProvider api={diplomacy}>
-                  <ActivityApiProvider api={activity}>
-                    <LocationApiProvider api={location}>
-                      <UniverseSourceProvider source={source}>
-                        <IntelApiProvider api={intel}>
-                          <IntelLogsProvider {...noLogs}>
-                            <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
-                          </IntelLogsProvider>
-                        </IntelApiProvider>
-                      </UniverseSourceProvider>
-                    </LocationApiProvider>
-                  </ActivityApiProvider>
-                </DiplomacyApiProvider>
-              </JumpBridgesApiProvider>
-            </SettingsApiProvider>
-          </AuthApiProvider>
-        </GameClientApiProvider>
+        <AnalyticsProvider analytics={analytics}>
+          <GameClientApiProvider api={noGame}>
+            <AuthApiProvider api={auth}>
+              <SettingsApiProvider api={fakeSettings()}>
+                <JumpBridgesApiProvider api={jumpBridges}>
+                  <DiplomacyApiProvider api={diplomacy}>
+                    <ActivityApiProvider api={activity}>
+                      <LocationApiProvider api={location}>
+                        <UniverseSourceProvider source={source}>
+                          <IntelApiProvider api={intel}>
+                            <IntelLogsProvider {...noLogs}>
+                              <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
+                            </IntelLogsProvider>
+                          </IntelApiProvider>
+                        </UniverseSourceProvider>
+                      </LocationApiProvider>
+                    </ActivityApiProvider>
+                  </DiplomacyApiProvider>
+                </JumpBridgesApiProvider>
+              </SettingsApiProvider>
+            </AuthApiProvider>
+          </GameClientApiProvider>
+        </AnalyticsProvider>
       </I18nProvider>
     ),
   });
@@ -785,6 +799,7 @@ describe("AppPage", () => {
     popup.mockReturnValue(null);
     fireEvent.click(screen.getByRole("button", { name: "Open the feed in its own window" }));
     expect(await screen.findByText(/did not open the window/)).toBeTruthy();
+    expect(count).toHaveBeenCalledExactlyOnceWith("open_feed_window");
     frame.remove();
     vi.restoreAllMocks();
   });

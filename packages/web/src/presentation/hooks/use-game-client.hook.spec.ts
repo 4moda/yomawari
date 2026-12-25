@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GameClientApi } from "../../application/game-client-api.port";
 import { GameClientApiProvider } from "../providers/game-client-api.provider";
 import { useGameClient } from "./use-game-client.hook";
+import type { Analytics } from "../../application/analytics.port";
+import { AnalyticsProvider } from "../providers/analytics.provider";
 
 const pilot = { id: 90000001, name: "Test Pilot" };
 const jita = {
@@ -29,10 +31,23 @@ function fakeApi() {
   };
 }
 
+const count = vi.fn();
+const analytics: Analytics = {
+  choice: () => "allowed",
+  choose: () => undefined,
+  forget: () => undefined,
+  count,
+  countProblem: () => undefined,
+  subscribe: () => () => undefined,
+};
+
 function renderClient(api: GameClientApi, character: typeof pilot | null = pilot) {
   return renderHook(() => useGameClient(character), {
     wrapper: ({ children }: { children: ReactNode }) =>
-      createElement(GameClientApiProvider, { api, children }),
+      createElement(AnalyticsProvider, {
+        analytics,
+        children: createElement(GameClientApiProvider, { api, children }),
+      }),
   });
 }
 
@@ -84,6 +99,7 @@ describe("useGameClient", () => {
       systemId: 30000142,
       mode: "waypoint",
     });
+    expect(count).not.toHaveBeenCalled();
 
     act(() => {
       result.current.menu.send("information", character, jita);
@@ -100,6 +116,13 @@ describe("useGameClient", () => {
     });
     await waitFor(() => {
       expect(result.current.notices).toMatchObject([{ outcome: "loggedOut" }]);
+    });
+    expect(count).not.toHaveBeenCalled();
+    act(() => {
+      result.current.menu.send("destination", character, jita);
+    });
+    await waitFor(() => {
+      expect(count).toHaveBeenCalledExactlyOnceWith("set_destination");
     });
 
     act(() => {

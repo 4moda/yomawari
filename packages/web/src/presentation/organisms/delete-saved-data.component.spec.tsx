@@ -24,6 +24,8 @@ async function show() {
     choice: () => null,
     choose: vi.fn(),
     forget: vi.fn(),
+    count: () => undefined,
+    countProblem: () => undefined,
     subscribe: () => () => undefined,
   };
   const session = {

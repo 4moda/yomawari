@@ -1,5 +1,6 @@
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useAnalytics } from "../providers/analytics.provider";
 import { useGameClientApi } from "../providers/game-client-api.provider";
 
 export type MenuSystem = Pick<UniverseSystem, "id" | "name" | "securityStatus" | "securityBand"> & {
@@ -48,6 +49,7 @@ export interface CommandNotice {
  */
 export function useGameClient(character: { id: number; name: string } | null) {
   const api = useGameClientApi();
+  const analytics = useAnalytics();
   const [online, setOnline] = useState<{ characterId: number; online: boolean | null } | null>(
     null,
   );
@@ -86,6 +88,9 @@ export function useGameClient(character: { id: number; name: string } | null) {
             ? api.showInformation(to.id, { systemId: system.id })
             : api.setWaypoint(to.id, { systemId: system.id, mode: command });
         void sending.then((result) => {
+          if (command === "destination" && result.kind === "ok" && result.value.status === "sent") {
+            analytics?.count("set_destination");
+          }
           tell({
             key: String(to.id),
             command,
@@ -124,7 +129,7 @@ export function useGameClient(character: { id: number; name: string } | null) {
           );
       },
     }),
-    [api, id, name, online, tell],
+    [analytics, api, id, name, online, tell],
   );
 
   return { menu, notices, dismiss };

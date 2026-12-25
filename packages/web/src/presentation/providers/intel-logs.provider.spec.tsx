@@ -1,7 +1,7 @@
 // The sending itself is tested with the use case (send-intel-logs.usecase.spec.ts).
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IngestApi } from "../../application/ingest-api.port";
 import type { LogFolder, LogFolders } from "../../application/log-folder.port";
 import type { SettingsApi } from "../../application/settings-api.port";
@@ -9,6 +9,8 @@ import type { AuthApi } from "../../application/auth-api.port";
 import { AuthApiProvider } from "./auth-api.provider";
 import { IntelLogsProvider, useIntelLogs } from "./intel-logs.provider";
 import { SettingsApiProvider } from "./settings-api.provider";
+import type { Analytics } from "../../application/analytics.port";
+import { AnalyticsProvider } from "./analytics.provider";
 
 const settings: SettingsApi = {
   get: () =>
@@ -45,6 +47,21 @@ function recentFile() {
   const now = new Date().toISOString().slice(0, 19).replaceAll(/[-:]/g, "").replace("T", "_");
   return `North_Intel_${now}_91000001.txt`;
 }
+
+const count = vi.fn();
+const countProblem = vi.fn();
+const analytics: Analytics = {
+  choice: () => "allowed",
+  choose: () => undefined,
+  forget: () => undefined,
+  count,
+  countProblem,
+  subscribe: () => () => undefined,
+};
+beforeEach(() => {
+  count.mockClear();
+  countProblem.mockClear();
+});
 
 function setUp(folders: LogFolders, characterId: number | null = 91000001, rosterPreview = false) {
   const ticks = new Set<() => void>();
@@ -84,13 +101,15 @@ function setUp(folders: LogFolders, characterId: number | null = 91000001, roste
   let authApi = auth(characterId);
   const rendered = renderHook(useIntelLogs, {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <AuthApiProvider api={authApi}>
-        <SettingsApiProvider api={settings}>
-          <IntelLogsProvider folders={folders} api={api} timer={timer}>
-            {children}
-          </IntelLogsProvider>
-        </SettingsApiProvider>
-      </AuthApiProvider>
+      <AnalyticsProvider analytics={analytics}>
+        <AuthApiProvider api={authApi}>
+          <SettingsApiProvider api={settings}>
+            <IntelLogsProvider folders={folders} api={api} timer={timer}>
+              {children}
+            </IntelLogsProvider>
+          </SettingsApiProvider>
+        </AuthApiProvider>
+      </AnalyticsProvider>
     ),
   });
   return {
@@ -140,6 +159,8 @@ describe("IntelLogsProvider", () => {
     });
     expect(folder.open).toHaveBeenCalledTimes(2);
     expect(result.current.report?.problem).toBe("read");
+    expect(countProblem).toHaveBeenCalledExactlyOnceWith("chat_logs_read");
+    expect(count).not.toHaveBeenCalled();
 
     rerender(null);
     await act(async () => {});
@@ -208,8 +229,18 @@ describe("IntelLogsProvider", () => {
     await act(() => result.current.chooseFolder());
 
     expect(result.current.folder).toBe(folder);
+    expect(count).toHaveBeenCalledExactlyOnceWith("connect_chat_logs");
     await expect(result.current.channelNames()).resolves.toEqual([]);
     expect(ticks.size).toBe(0);
+  });
+
+  it("counts a browser that cannot open folders, once someone is logged in", async () => {
+    const { rerender } = setUp({ ...remembering(null), supported: false }, null);
+    await act(async () => {});
+    expect(countProblem).not.toHaveBeenCalled();
+    rerender(91000001);
+    await act(async () => {});
+    expect(countProblem).toHaveBeenCalledExactlyOnceWith("unsupported_browser");
   });
 
   it("stops reading a folder that it forgets", async () => {

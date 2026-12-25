@@ -16,6 +16,7 @@ import { IntelLogSender, type SendReport } from "../../application/send-intel-lo
 import { useCurrentSettings } from "../hooks/use-current-settings.hook";
 import { useAuth } from "./auth-api.provider";
 import { useSavedSettings } from "./settings-api.provider";
+import { useAnalytics, useCountProblem } from "./analytics.provider";
 
 export interface IntelLogs {
   /** False in a browser that cannot open folders. */
@@ -59,6 +60,7 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
   // the ordinary sender alongside it.
   const rosterPreview = state.status === "ok" && state.value.browserIntelAvailable === true;
   const characterId = owner?.characterId;
+  const analytics = useAnalytics();
   const [access, setAccess] = useState<{ folder: LogFolder; granted: boolean } | null>(null);
   const [restored, setRestored] = useState(false);
   const [report, setReport] = useState<{ of: IntelLogSender; value: SendReport } | null>(null);
@@ -141,7 +143,9 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
         access?.granted ? listChatChannels(access.folder, new Date()).catch(() => null) : null,
       chooseFolder: async () => {
         const folder = await folders.choose();
-        if (folder !== null) setAccess({ folder, granted: true });
+        if (folder === null) return;
+        setAccess({ folder, granted: true });
+        analytics?.count("connect_chat_logs");
       },
       forgetFolder: async () => {
         if (folders.supported) await folders.forget();
@@ -155,8 +159,11 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
         }
       },
     }),
-    [access, folders],
+    [access, analytics, folders],
   );
+
+  useCountProblem("unsupported_browser", !folders.supported && characterId !== undefined);
+  useCountProblem("chat_logs_read", report?.value.problem === "read");
 
   const value: IntelLogs = {
     supported: folders.supported,

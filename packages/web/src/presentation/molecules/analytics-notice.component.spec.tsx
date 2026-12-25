@@ -17,6 +17,8 @@ function fakeAnalytics(): Analytics {
       changed();
     },
     forget: () => undefined,
+    count: () => undefined,
+    countProblem: () => undefined,
     subscribe: (onChange) => {
       changed = onChange;
       return () => undefined;

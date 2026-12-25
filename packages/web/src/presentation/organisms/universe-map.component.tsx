@@ -45,6 +45,7 @@ import {
   RosterBridgeWarningGlyphs,
 } from "./roster-bridge-warnings.component";
 import styles from "./universe-map.module.scss";
+import { useCountProblem } from "../providers/analytics.provider";
 
 const BANDS = ["high", "low", "null"] as const;
 /**
@@ -160,6 +161,7 @@ const MapNames = memo(function MapNames({
 /** The universe map, or a message while the universe file loads or after it fails. */
 export function UniverseMap({ universe, ...props }: UniverseMapProps) {
   const { t } = useTranslation();
+  useCountProblem("map_load", universe.status === "error");
 
   if (universe.status === "loading") {
     return (

@@ -7,6 +7,7 @@ import { HomeLink } from "../atoms/home-link.component";
 import { StepList } from "../atoms/step-list.component";
 import { Text } from "../atoms/text.component";
 import type { AuthState } from "../hooks/use-auth.hook";
+import { loginStarted } from "../hooks/use-count-login.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { AnalyticsNotice } from "../molecules/analytics-notice.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
@@ -57,7 +58,7 @@ export function LoginPage({ state, loginFailed, dataDeleted, loginLink }: LoginP
             </div>
             {messages}
             {/* CCP asks for one of its own images (developers.eveonline.com, SSO). */}
-            <a ref={loginLink} className={styles.sso} href={AUTH_LOGIN_PATH}>
+            <a ref={loginLink} className={styles.sso} href={AUTH_LOGIN_PATH} onClick={loginStarted}>
               <img src={ssoButton} width={270} height={45} alt={t("auth.logIn")} />
             </a>
             <div className={styles.next}>

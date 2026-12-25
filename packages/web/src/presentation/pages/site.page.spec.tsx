@@ -23,6 +23,8 @@ import { LocationApiProvider } from "../providers/location-api.provider";
 import { SettingsApiProvider } from "../providers/settings-api.provider";
 import { UniverseSourceProvider } from "../providers/universe-source.provider";
 import { SitePage } from "./site.page";
+import type { Analytics } from "../../application/analytics.port";
+import { AnalyticsProvider } from "../providers/analytics.provider";
 
 const auth: AuthApi = {
   me: () =>
@@ -109,31 +111,43 @@ const intel: IntelApi = {
   reports: () => Promise.resolve({ kind: "error", code: "unauthorized" }),
 };
 
+const count = vi.fn();
+const analytics: Analytics = {
+  choice: () => "allowed",
+  choose: () => undefined,
+  forget: () => undefined,
+  count,
+  countProblem: () => undefined,
+  subscribe: () => () => undefined,
+};
+
 function show(authApi: AuthApi = auth) {
   render(<SitePage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
-        <GameClientApiProvider api={noGame}>
-          <AuthApiProvider api={authApi}>
-            <SettingsApiProvider api={settings}>
-              <JumpBridgesApiProvider api={jumpBridges}>
-                <DiplomacyApiProvider api={diplomacy}>
-                  <ActivityApiProvider api={activity}>
-                    <LocationApiProvider api={location}>
-                      <UniverseSourceProvider source={universe}>
-                        <IntelApiProvider api={intel}>
-                          <IntelLogsProvider {...noLogs}>
-                            <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
-                          </IntelLogsProvider>
-                        </IntelApiProvider>
-                      </UniverseSourceProvider>
-                    </LocationApiProvider>
-                  </ActivityApiProvider>
-                </DiplomacyApiProvider>
-              </JumpBridgesApiProvider>
-            </SettingsApiProvider>
-          </AuthApiProvider>
-        </GameClientApiProvider>
+        <AnalyticsProvider analytics={analytics}>
+          <GameClientApiProvider api={noGame}>
+            <AuthApiProvider api={authApi}>
+              <SettingsApiProvider api={settings}>
+                <JumpBridgesApiProvider api={jumpBridges}>
+                  <DiplomacyApiProvider api={diplomacy}>
+                    <ActivityApiProvider api={activity}>
+                      <LocationApiProvider api={location}>
+                        <UniverseSourceProvider source={universe}>
+                          <IntelApiProvider api={intel}>
+                            <IntelLogsProvider {...noLogs}>
+                              <AlertsProvider {...noAlerts}>{children}</AlertsProvider>
+                            </IntelLogsProvider>
+                          </IntelApiProvider>
+                        </UniverseSourceProvider>
+                      </LocationApiProvider>
+                    </ActivityApiProvider>
+                  </DiplomacyApiProvider>
+                </JumpBridgesApiProvider>
+              </SettingsApiProvider>
+            </AuthApiProvider>
+          </GameClientApiProvider>
+        </AnalyticsProvider>
       </I18nProvider>
     ),
   });
@@ -158,6 +172,7 @@ describe("SitePage", () => {
     window.history.replaceState(null, "", "/");
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    count.mockClear();
   });
 
   it("shows the map page without a hash", async () => {
@@ -195,8 +210,19 @@ describe("SitePage", () => {
     fireEvent.click(agree);
     await screen.findByRole("button", { name: "Search systems" });
     expect(acceptTerms).toHaveBeenCalledOnce();
+    expect(count).toHaveBeenCalledExactlyOnceWith("accept_terms");
     expect(subscribe).toHaveBeenCalled();
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+  });
+
+  it("counts each time the settings are opened", async () => {
+    show();
+    await screen.findByRole("button", { name: "Search systems" });
+    expect(count).not.toHaveBeenCalled();
+    goTo("#/settings");
+    goTo("#/");
+    goTo("#/settings");
+    expect(count.mock.calls).toEqual([["open_settings"], ["open_settings"]]);
   });
 
   it("shows the theme of the settings", async () => {
