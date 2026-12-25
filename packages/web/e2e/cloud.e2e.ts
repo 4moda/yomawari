@@ -120,6 +120,81 @@ test("refocusing the map does not fetch settings or location before a refresh is
   await expect.poll(() => calls).toEqual({ settings: 1, location: 2 });
 });
 
+test.describe("usage statistics", () => {
+  test.use({ analytics: "asks" });
+
+  test("nothing goes to Google before the visitor allows it, nor after stopping it", async ({
+    page,
+    baseURL,
+  }) => {
+    // The statistics work only under the public address: it is answered by the test's own server.
+    const site = "https://intel.evetool.space";
+    await page.route(`${site}/**`, async (route) => {
+      const url = route
+        .request()
+        .url()
+        .replace(site, baseURL ?? "");
+      await route.fulfill({ response: await route.fetch({ url }) });
+    });
+    const google: string[] = [];
+    await page.route(/google(tagmanager|-analytics)\.com/, (route) => {
+      google.push(route.request().url());
+      return route.fulfill({
+        contentType: "text/javascript",
+        body: 'document.cookie = "_ga=1; Path=/"',
+      });
+    });
+    const question = page.getByRole("region", { name: "Cookies" });
+
+    await page.goto(`${site}/`);
+    await expect(question).toBeVisible();
+    await expect(page).toHaveScreenshot("analytics-notice.png");
+    await page.getByRole("link", { name: "Launch Intel Map" }).first().click();
+    await expect(page).toHaveURL(`${site}/map`);
+    await expect(page.locator("h1")).toBeVisible();
+    expect(google).toEqual([]);
+
+    await page.goto(`${site}/`);
+    await question.getByRole("button", { name: "Accept all" }).click();
+    await expect(question).toBeHidden();
+    await expect.poll(() => google.length).toBe(1);
+    expect(google[0]).toMatch(/gtag\/js\?id=G-/);
+    await expect.poll(() => page.evaluate(() => document.cookie)).toContain("_ga=1");
+
+    // The answer is kept; refusing afterwards deletes the cookie and loads nothing any more.
+    await page.evaluate(() => {
+      localStorage.setItem("yomawari.analytics", "refused");
+    });
+    await page.reload();
+    await expect(page.getByRole("link", { name: "Launch Intel Map" }).first()).toBeVisible();
+    await expect(question).toBeHidden();
+    expect(await page.evaluate(() => document.cookie)).not.toContain("_ga");
+    expect(google).toHaveLength(1);
+    // The map may still have been loading through the first route.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
+
+  test("the login page asks too, and the settings can change the answer", async ({ page }) => {
+    await page.goto("/map");
+    await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
+    // Never over the map.
+    const question = page.getByRole("region", { name: "Cookies" });
+    await expect(question).toBeHidden();
+    await page.goto("/map#/settings");
+    const settings = page.getByRole("dialog");
+    await settings.getByRole("button", { name: "General" }).click();
+    const statistics = settings.getByRole("checkbox", { name: "Usage statistics" });
+    await expect(statistics).not.toBeChecked();
+    await expect(settings).toHaveScreenshot("analytics-setting.png");
+    await page.keyboard.press("Escape");
+    await logOut(page);
+    await expect(question).toBeVisible();
+    await expect(page).toHaveScreenshot("analytics-login.png");
+    await question.getByRole("button", { name: "Essential only" }).click();
+    await expect(question).toBeHidden();
+  });
+});
+
 test.describe("static search and sharing metadata", () => {
   test.use({ javaScriptEnabled: false });
 

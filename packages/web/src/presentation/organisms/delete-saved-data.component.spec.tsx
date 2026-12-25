@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthApi } from "../../application/auth-api.port";
 import type { SettingsApi } from "../../application/settings-api.port";
+import { AnalyticsProvider } from "../providers/analytics.provider";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
 import { IntelLogsProvider } from "../providers/intel-logs.provider";
@@ -19,6 +20,12 @@ async function show() {
   );
   const forget = vi.fn(() => Promise.resolve());
   const onDeleted = vi.fn();
+  const analytics = {
+    choice: () => null,
+    choose: vi.fn(),
+    forget: vi.fn(),
+    subscribe: () => () => undefined,
+  };
   const session = {
     characterId: 91000001,
     characterName: "Some Pilot",
@@ -46,14 +53,16 @@ async function show() {
             api={{ post: () => Promise.reject(new Error("not used")) }}
             timer={{ start: () => () => undefined }}
           >
-            <DeleteSavedData onDeleted={onDeleted} />
+            <AnalyticsProvider analytics={analytics}>
+              <DeleteSavedData onDeleted={onDeleted} />
+            </AnalyticsProvider>
           </IntelLogsProvider>
         </SettingsApiProvider>
       </AuthApiProvider>
     </I18nProvider>,
   );
   await act(async () => {});
-  return { deleteSavedData, forget, onDeleted };
+  return { deleteSavedData, forget, onDeleted, analytics };
 }
 
 const press = (name: string) =>
@@ -82,11 +91,12 @@ describe("DeleteSavedData", () => {
     window.localStorage.setItem("yomawari.map-view", "{}");
     window.localStorage.setItem("intel-deck.auto-open-map", "true");
     window.localStorage.setItem("other", "kept");
-    const { deleteSavedData, forget, onDeleted } = await show();
+    const { deleteSavedData, forget, onDeleted, analytics } = await show();
     await press("Delete my saved data");
     await press("Delete and log out");
 
     expect(forget).toHaveBeenCalledOnce();
+    expect(analytics.forget).toHaveBeenCalledOnce();
     expect(deleteSavedData).toHaveBeenCalledExactlyOnceWith(91000001);
     expect(onDeleted).toHaveBeenCalledOnce();
     expect(Object.keys(window.localStorage)).toEqual(["other"]);

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../atoms/button.component";
 import { Heading } from "../atoms/heading.component";
 import { Text } from "../atoms/text.component";
+import { useAnalytics } from "../providers/analytics.provider";
 import { useAuth } from "../providers/auth-api.provider";
 import { useIntelLogs } from "../providers/intel-logs.provider";
 import styles from "./delete-saved-data.module.scss";
@@ -25,6 +26,7 @@ export function DeleteSavedData({ onDeleted }: { readonly onDeleted: () => void 
   const { t } = useTranslation();
   const { deleteSavedData } = useAuth();
   const { forgetFolder } = useIntelLogs();
+  const analytics = useAnalytics();
   const [step, setStep] = useState<"idle" | "confirm" | "deleting" | "failed">("idle");
 
   const remove = async () => {
@@ -37,6 +39,7 @@ export function DeleteSavedData({ onDeleted }: { readonly onDeleted: () => void 
       return;
     }
     clearBrowserStorage();
+    analytics?.forget();
     onDeleted();
   };
 

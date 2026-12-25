@@ -5,6 +5,8 @@ import type { SettingsDto } from "@yomawari/shared/settings";
 import type { AuthApi } from "../../application/auth-api.port";
 import type { ApiResult } from "../../application/api-result.port";
 import type { SettingsApi } from "../../application/settings-api.port";
+import type { Analytics } from "../../application/analytics.port";
+import { AnalyticsProvider } from "../providers/analytics.provider";
 import { AlertsProvider } from "../providers/alerts.provider";
 import { AuthApiProvider } from "../providers/auth-api.provider";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -75,7 +77,11 @@ const noLogs = {
   timer: { start: () => () => undefined },
 };
 
-function show(settings: SettingsApi, auth: AuthApi = fakeAuth()) {
+function show(
+  settings: SettingsApi,
+  auth: AuthApi = fakeAuth(),
+  analytics: Analytics | null = null,
+) {
   const onClose = vi.fn();
   const view = render(<SettingsPage open onClose={onClose} onDeleted={vi.fn()} />, {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -83,7 +89,9 @@ function show(settings: SettingsApi, auth: AuthApi = fakeAuth()) {
         <AuthApiProvider api={auth}>
           <SettingsApiProvider api={settings}>
             <AlertsProvider timer={{ start: () => () => undefined }} sound={sound}>
-              <IntelLogsProvider {...noLogs}>{children}</IntelLogsProvider>
+              <IntelLogsProvider {...noLogs}>
+                <AnalyticsProvider analytics={analytics}>{children}</AnalyticsProvider>
+              </IntelLogsProvider>
             </AlertsProvider>
           </SettingsApiProvider>
         </AuthApiProvider>
@@ -104,6 +112,29 @@ function clickBeside() {
 const category = (name: string) => screen.getByRole("button", { name });
 
 describe("SettingsPage", () => {
+  it("allows and stops the usage statistics, only where they exist", async () => {
+    const choose = vi.fn();
+    const analytics: Analytics = {
+      choice: () => "allowed",
+      choose,
+      forget: vi.fn(),
+      subscribe: () => () => undefined,
+    };
+    const { unmount } = show(fakeSettings(), fakeAuth(), analytics);
+    await act(async () => {});
+    fireEvent.click(category("General"));
+    const statistics = screen.getByRole<HTMLInputElement>("checkbox", { name: "Usage statistics" });
+    expect(statistics.checked).toBe(true);
+    fireEvent.click(statistics);
+    expect(choose).toHaveBeenCalledExactlyOnceWith("refused");
+    unmount();
+
+    show(fakeSettings());
+    await act(async () => {});
+    fireEvent.click(category("General"));
+    expect(screen.queryByRole("checkbox", { name: "Usage statistics" })).toBeNull();
+  });
+
   it("is a dialog with its title and close button, and loading text while fetching", () => {
     const settings: SettingsApi = {
       get: () => new Promise(() => undefined),

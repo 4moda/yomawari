@@ -1,4 +1,7 @@
 import { createRoot, hydrateRoot } from "react-dom/client";
+import { analytics } from "./analytics";
+import { AnalyticsNotice } from "./presentation/molecules/analytics-notice.component";
+import { AnalyticsProvider } from "./presentation/providers/analytics.provider";
 import { showRememberedTheme } from "./presentation/hooks/use-theme.hook";
 import { I18nProvider } from "./presentation/providers/i18n.provider";
 import "./presentation/styles/global.scss";
@@ -21,12 +24,15 @@ if (import.meta.env.MODE !== "desktop" && window.location.pathname === "/") {
     if (root === null) throw new Error("#root element is missing from index.html");
     const page = (
       <I18nProvider>
-        <LandingPage
-          autoOpen={autoOpen}
-          saveAutoOpen={(enabled) => {
-            localStorage.setItem(key, String(enabled));
-          }}
-        />
+        <AnalyticsProvider analytics={analytics}>
+          <LandingPage
+            autoOpen={autoOpen}
+            saveAutoOpen={(enabled) => {
+              localStorage.setItem(key, String(enabled));
+            }}
+          />
+          <AnalyticsNotice />
+        </AnalyticsProvider>
       </I18nProvider>
     );
     if (root.hasChildNodes()) hydrateRoot(root, page);

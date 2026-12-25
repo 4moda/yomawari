@@ -8,6 +8,7 @@ import { StepList } from "../atoms/step-list.component";
 import { Text } from "../atoms/text.component";
 import type { AuthState } from "../hooks/use-auth.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
+import { AnalyticsNotice } from "../molecules/analytics-notice.component";
 import { AppShellTemplate } from "../templates/app-shell.template";
 import styles from "./login.module.scss";
 
@@ -99,6 +100,7 @@ export function LoginPage({ state, loginFailed, dataDeleted, loginLink }: LoginP
             <a href={PAGE_HASH.about}>{t("app.about")}</a>
           </Text>
         </div>
+        <AnalyticsNotice />
       </div>
     </AppShellTemplate>
   );

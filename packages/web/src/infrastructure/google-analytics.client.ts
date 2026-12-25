@@ -1,0 +1,131 @@
+import type { Analytics, AnalyticsChoice } from "../application/analytics.port";
+
+const KEY = "yomawari.analytics";
+const EVE_LOGIN = "https://login.eveonline.com";
+
+declare global {
+  interface Window {
+    dataLayer?: unknown[];
+  }
+}
+
+/** Google's snippet: gtag.js reads the `arguments` object itself, not an array. */
+const gtag: (...command: unknown[]) => void = function () {
+  // eslint-disable-next-line prefer-rest-params
+  (window.dataLayer ??= []).push(arguments);
+};
+
+/** The site the visitor came from, without the page; "" for none, this site or the EVE login. */
+function cameFrom(): string {
+  if (document.referrer === "") return "";
+  const { origin } = new URL(document.referrer);
+  return origin === window.location.origin || origin === EVE_LOGIN ? "" : `${origin}/`;
+}
+
+/**
+ * Google Analytics 4 (ADR 0032). Its script is loaded only after the visitor allowed it, and only
+ * on the public site: elsewhere the answer is kept, but nothing is sent.
+ */
+export class GoogleAnalyticsClient implements Analytics {
+  private answer: AnalyticsChoice;
+  private loaded = false;
+  private readonly listeners = new Set<() => void>();
+
+  constructor(
+    private readonly measurementId: string,
+    private readonly publicSite: boolean,
+  ) {
+    this.answer = this.read();
+    // Another tab of this browser changed the answer (a null key: it cleared everything).
+    window.addEventListener("storage", ({ key }) => {
+      if (key === KEY || key === null) this.change(this.read());
+    });
+    this.apply();
+  }
+
+  readonly choice = (): AnalyticsChoice => this.answer;
+
+  readonly choose = (choice: "allowed" | "refused"): void => {
+    try {
+      window.localStorage.setItem(KEY, choice);
+    } catch {
+      // Holds until the page is closed.
+    }
+    this.change(choice);
+  };
+
+  readonly forget = (): void => {
+    try {
+      window.localStorage.removeItem(KEY);
+    } catch {
+      // Nothing was kept.
+    }
+    this.change(null);
+  };
+
+  readonly subscribe = (onChange: () => void): (() => void) => {
+    this.listeners.add(onChange);
+    return () => {
+      this.listeners.delete(onChange);
+    };
+  };
+
+  private read(): AnalyticsChoice {
+    try {
+      const kept = window.localStorage.getItem(KEY);
+      return kept === "allowed" || kept === "refused" ? kept : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private change(answer: AnalyticsChoice): void {
+    if (answer === this.answer) return;
+    this.answer = answer;
+    this.apply();
+    for (const listener of this.listeners) listener();
+  }
+
+  private apply(): void {
+    if (!this.publicSite) return;
+    const allowed = this.answer === "allowed";
+    // Google's switch: while true, gtag.js sends nothing and sets no cookies.
+    Reflect.set(window, `ga-disable-${this.measurementId}`, !allowed);
+    if (allowed) this.load();
+    else this.deleteCookies();
+  }
+
+  private load(): void {
+    if (this.loaded) return;
+    this.loaded = true;
+    gtag("consent", "default", {
+      analytics_storage: "granted",
+      ad_storage: "denied",
+      ad_user_data: "denied",
+      ad_personalization: "denied",
+    });
+    // `set` before `js`: gtag.js starts measuring by itself, before it reads the options of `config`.
+    gtag("set", {
+      // Without the query and the hash. These two values go with every event.
+      page_location: window.location.origin + window.location.pathname,
+      page_referrer: cameFrom(),
+      allow_google_signals: false,
+      allow_ad_personalization_signals: false,
+      // For this host only, not for all of evetool.space.
+      cookie_domain: "none",
+    });
+    gtag("js", new Date());
+    gtag("config", this.measurementId);
+    const script = document.createElement("script");
+    script.async = true;
+    script.src = `https://www.googletagmanager.com/gtag/js?id=${this.measurementId}`;
+    document.head.append(script);
+  }
+
+  private deleteCookies(): void {
+    for (const cookie of document.cookie.split("; ")) {
+      const name = cookie.split("=")[0] ?? "";
+      if (/^_ga(_|$)/.test(name)) document.cookie = `${name}=; Max-Age=0; Path=/`;
+    }
+  }
+}
