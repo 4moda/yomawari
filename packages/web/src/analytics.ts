@@ -2,7 +2,7 @@ import type { Analytics } from "./application/analytics.port";
 import { GoogleAnalyticsClient } from "./infrastructure/google-analytics.client";
 
 /** Public: it is in every page that sends data. */
-const MEASUREMENT_ID = "G-XXXXXXXXXX";
+const MEASUREMENT_ID = "G-KMFLQG69NS";
 const PUBLIC_HOST = "intel.evetool.space";
 
 /** One for the page. The build-time condition leaves it out of the local edition. */

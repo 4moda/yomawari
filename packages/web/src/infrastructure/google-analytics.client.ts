@@ -104,8 +104,8 @@ export class GoogleAnalyticsClient implements Analytics {
       ad_user_data: "denied",
       ad_personalization: "denied",
     });
-    gtag("js", new Date());
-    gtag("config", this.measurementId, {
+    // `set` before `js`: gtag.js starts measuring by itself, before it reads the options of `config`.
+    gtag("set", {
       // Without the query and the hash. These two values go with every event.
       page_location: window.location.origin + window.location.pathname,
       page_referrer: cameFrom(),
@@ -114,6 +114,8 @@ export class GoogleAnalyticsClient implements Analytics {
       // For this host only, not for all of evetool.space.
       cookie_domain: "none",
     });
+    gtag("js", new Date());
+    gtag("config", this.measurementId);
     const script = document.createElement("script");
     script.async = true;
     script.src = `https://www.googletagmanager.com/gtag/js?id=${this.measurementId}`;

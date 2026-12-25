@@ -41,9 +41,10 @@ describe("GoogleAnalyticsClient", () => {
     cameFrom("https://forum.example.test/thread?user=1");
     new GoogleAnalyticsClient(ID, true).choose("allowed");
 
+    // The options come first: gtag.js does not wait for those of `config`.
+    expect(commands().map(([name]) => name)).toEqual(["consent", "set", "js", "config"]);
     expect(commands()).toContainEqual([
-      "config",
-      ID,
+      "set",
       expect.objectContaining({
         page_location: `${window.location.origin}/map`,
         page_referrer: "https://forum.example.test/",
@@ -59,11 +60,7 @@ describe("GoogleAnalyticsClient", () => {
     (referrer) => {
       cameFrom(referrer === "SAME" ? `${window.location.origin}/` : referrer);
       new GoogleAnalyticsClient(ID, true).choose("allowed");
-      expect(commands()).toContainEqual([
-        "config",
-        ID,
-        expect.objectContaining({ page_referrer: "" }),
-      ]);
+      expect(commands()).toContainEqual(["set", expect.objectContaining({ page_referrer: "" })]);
     },
   );
 
