@@ -1,7 +1,7 @@
 import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiReply, ApiRoute } from "./api.routes";
-import { createHttpHandler } from "./http.handler";
+import { createHttpHandler, NoOriginRequirement } from "./http.handler";
 
 function answer(reply: ApiReply): ApiRoute["handle"] {
   return () => Promise.resolve(reply);
@@ -117,7 +117,10 @@ const routes: readonly ApiRoute[] = [
   },
 ];
 
-const app = createHttpHandler(routes, { webOrigin: WEB });
+const app = createHttpHandler(routes, {
+  webOrigin: WEB,
+  originRequirement: new NoOriginRequirement(),
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -422,7 +425,7 @@ describe("createHttpHandler", () => {
           handle: answer({ status: 503, body: { secret: "SENTINEL_BODY" } }),
         },
       ],
-      { webOrigin: WEB },
+      { webOrigin: WEB, originRequirement: new NoOriginRequirement() },
     );
     const response = await unavailable.request(
       "/api/items/SENTINEL_ID?state=SENTINEL_QUERY",

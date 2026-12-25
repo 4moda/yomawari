@@ -9,6 +9,26 @@ import type { ApiReply, ApiRequest, ApiRoute } from "./api.routes";
 export interface HttpHandlerOptions {
   /** The web's origin: the only one an unsafe method (POST, PUT, …) may come from (ADR 0010). */
   readonly webOrigin: string;
+  /** Chosen by the composition root, never inferred from request headers or runtime flags. */
+  readonly originRequirement: OriginRequirement;
+}
+
+/** Additional Origin presence check; shared mismatch/cross-site checks always apply. */
+export interface OriginRequirement {
+  isSatisfied(origin: string | undefined): boolean;
+}
+
+export class RequiredOrigin implements OriginRequirement {
+  isSatisfied(origin: string | undefined): boolean {
+    return origin !== undefined;
+  }
+}
+
+/** Local non-browser clients may omit Origin. This does not disable the shared CSRF checks. */
+export class NoOriginRequirement implements OriginRequirement {
+  isSatisfied(): boolean {
+    return true;
+  }
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -37,14 +57,16 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
   // Cross-site request forgery: a request that can change something (any method but GET, HEAD,
   // OPTIONS; any content type) is refused when the browser says it comes from another origin.
   // On localhost every port is the same site, so SameSite=Lax alone is not enough. Browsers send
-  // Origin on such requests. Local non-browser clients may omit it; the AWS entry requires it.
+  // Origin on such requests. The composition root chooses whether local clients may omit it.
   // Never add CORS: it would let other origins read the answers.
   app.use(async (c, next) => {
     const origin = c.req.header("origin");
     const crossSite =
+      !options.originRequirement.isSatisfied(origin) ||
       (origin !== undefined && origin !== options.webOrigin) ||
       c.req.header("sec-fetch-site") === "cross-site";
     if (!SAFE_METHODS.has(c.req.method) && crossSite) {
+      c.header("Cache-Control", "no-store");
       return c.json(apiError("forbidden", "Requests from other origins are refused"), 403);
     }
     return next();

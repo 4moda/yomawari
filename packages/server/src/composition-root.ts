@@ -16,7 +16,7 @@ import {
 } from "./application/game-client/game-client.port";
 import { GAME_CLIENT_CONTROLLER_TOKEN } from "./presentation/game-client/game-client.controller";
 import { createApiRoutes, type ApiControllers, type ApiRouteOptions } from "./handler/api.routes";
-import { createHttpHandler } from "./handler/http.handler";
+import { createHttpHandler, type HttpHandlerOptions } from "./handler/http.handler";
 import { HEALTH_CONTROLLER_TOKEN } from "./presentation/health/health.controller";
 import type { EveSso } from "./application/identity/eve-sso.port";
 import { AUTH_CONTROLLER_TOKEN } from "./presentation/identity/auth.controller";
@@ -80,7 +80,8 @@ export function createApiContainer(jumpGraphs: JumpGraphSource, auth: AppAuth): 
 /** Builds the HTTP app from an already-configured DI container. */
 export function createApiApp(
   container: Container,
-  options: Pick<AppAuth, "webUrl" | "secureCookies">,
+  options: Pick<AppAuth, "webUrl" | "secureCookies"> &
+    Pick<HttpHandlerOptions, "originRequirement">,
   realtime?: ApiRouteOptions["realtime"],
   localRoster?: ApiRouteOptions["localRoster"],
   localAccount?: Pick<ApiControllers, "auth" | "settings">,
@@ -94,7 +95,10 @@ export function createApiApp(
       ...(localAccount === undefined ? {} : { localAccountSettings: true }),
     },
   );
-  return createHttpHandler(routes, { webOrigin: new URL(options.webUrl).origin });
+  return createHttpHandler(routes, {
+    webOrigin: new URL(options.webUrl).origin,
+    originRequirement: options.originRequirement,
+  });
 }
 
 export function resolveApiControllers(container: Container): ApiControllers {

@@ -73,7 +73,6 @@ export type AwsHttpApiHandler = (
 ) => Promise<AwsHttpApiResult>;
 
 const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
  * Adapts an already-composed Hono REST app to an AWS Lambda handler for
@@ -89,20 +88,6 @@ export function createAwsHttpApiHandler(app: Hono): AwsHttpApiHandler {
     withGatewayRequest(event, async () => {
       const request = toFetchRequest(event);
       if (request === null) return invalidRequestResult();
-      // Cloud mutations are browser-only: require Origin before entering the shared app.
-      // Its HTTP handler checks the exact configured origin and Sec-Fetch-Site; local clients
-      // may still omit Origin. GET SSO redirects keep their state/PKCE protection.
-      if (!SAFE_METHODS.has(request.method) && !request.headers.has("origin")) {
-        return {
-          statusCode: 403,
-          headers: {
-            "content-type": "application/json; charset=UTF-8",
-            "cache-control": "no-store",
-          },
-          body: JSON.stringify(apiError("forbidden", "Same-origin request required")),
-          isBase64Encoded: false,
-        };
-      }
       const response = await app.fetch(request, {
         event,
         requestContext: event.requestContext,

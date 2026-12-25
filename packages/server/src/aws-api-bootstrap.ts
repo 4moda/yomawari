@@ -10,6 +10,7 @@ import {
 } from "./application/diplomacy/sovereignty-source.port";
 import type { Container } from "./di/container";
 import { createAwsHttpApiHandler, type AwsHttpApiHandler } from "./handler/aws-http-api.handler";
+import { RequiredOrigin } from "./handler/http.handler";
 import type { JumpGraphSource } from "./application/cartography/star-map.port";
 import { isEveClientSecretParameterName } from "./infrastructure/identity/aws-eve-client-secret.client";
 import {
@@ -109,7 +110,9 @@ export async function bootstrapApiLambda(
             dependencies.socketIndex,
           ),
         };
-    return createAwsHttpApiHandler(createApiApp(container, auth, realtime));
+    return createAwsHttpApiHandler(
+      createApiApp(container, { ...auth, originRequirement: new RequiredOrigin() }, realtime),
+    );
   } catch {
     // Initialization exceptions may contain adapter settings. Do not attach the raw cause.
     throw new Error("Unable to initialize the API Lambda application.");

@@ -1,7 +1,7 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHttpHandler } from "./http.handler";
+import { createHttpHandler, NoOriginRequirement } from "./http.handler";
 import { expect, it } from "vitest";
 import { apiError } from "@yomawari/shared/api-error";
 import { mountInstalledWeb, mountStaticData } from "./local-http.handler";
@@ -14,7 +14,10 @@ it("serves the installed UI and API on one origin without exposing neighbouring 
     writeFileSync(join(root, "index.html"), "<title>yomawari</title>");
     writeFileSync(join(root, "assets", "app.js"), "export {};");
     writeFileSync(join(dir, "local.env"), "PRIVATE_FIXTURE=do-not-serve");
-    const app = createHttpHandler([], { webOrigin: "http://127.0.0.1:43100" });
+    const app = createHttpHandler([], {
+      webOrigin: "http://127.0.0.1:43100",
+      originRequirement: new NoOriginRequirement(),
+    });
 
     mountInstalledWeb(app, root);
 
@@ -29,7 +32,10 @@ it("serves the installed UI and API on one origin without exposing neighbouring 
 });
 
 it("serves the scheduled files, and never caches a failure", async () => {
-  const app = createHttpHandler([], { webOrigin: "http://127.0.0.1:43100" });
+  const app = createHttpHandler([], {
+    webOrigin: "http://127.0.0.1:43100",
+    originRequirement: new NoOriginRequirement(),
+  });
   const activity = { formatVersion: 1, systemActivities: [] } as const;
   mountStaticData(
     app,

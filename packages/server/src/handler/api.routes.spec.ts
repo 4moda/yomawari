@@ -26,7 +26,7 @@ import type { AuthController } from "../presentation/identity/auth.controller";
 import type { LocalAccountRoster } from "../presentation/identity/local-account-roster.controller";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { createApiRoutes, statusOf, type ApiControllers, type ApiRoute } from "./api.routes";
-import { createHttpHandler } from "./http.handler";
+import { createHttpHandler, NoOriginRequirement } from "./http.handler";
 
 /** Logs in for the code "good" and knows the session secret "s1"; echoes the cookie values. */
 const auth: ApiControllers["auth"] = {
@@ -207,7 +207,10 @@ describe("createApiRoutes", () => {
   });
 
   it("returns 404 for the retired Intel routes", async () => {
-    const app = createHttpHandler(routes, { webOrigin: "http://localhost:5173" });
+    const app = createHttpHandler(routes, {
+      webOrigin: "http://localhost:5173",
+      originRequirement: new NoOriginRequirement(),
+    });
     expect((await app.request("/api/intel/reports")).status).toBe(404);
     expect((await app.request("/api/ingest/events", { method: "POST" })).status).toBe(404);
   });
@@ -584,7 +587,10 @@ describe("createApiRoutes", () => {
       }),
     ).toMatchObject({ status: 200, privateCache: true });
     expect(referenceData.alliances).toHaveBeenCalledWith([1, 2]);
-    const app = createHttpHandler(table, { webOrigin: "http://localhost:5173" });
+    const app = createHttpHandler(table, {
+      webOrigin: "http://localhost:5173",
+      originRequirement: new NoOriginRequirement(),
+    });
     const response = await app.request("/api/v1/characters?name=Alpha&name=Beta", {
       headers: { cookie: "yomawari_session=s1" },
     });
@@ -842,7 +848,10 @@ describe("createApiRoutes", () => {
   });
 
   it("requires an active session on every protected HTTP route before reading the body", async () => {
-    const app = createHttpHandler(routes, { webOrigin: "http://localhost:5173" });
+    const app = createHttpHandler(routes, {
+      webOrigin: "http://localhost:5173",
+      originRequirement: new NoOriginRequirement(),
+    });
     for (const { method, path, access } of routes) {
       if (access !== "session") continue;
       const url = path.replace(/:[A-Za-z0-9_]+(?:\{[^}]+\})?/g, "7");
