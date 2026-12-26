@@ -32,6 +32,8 @@ export const AUTH_WEB_URL_TOKEN = createToken<string>("identity.AuthWebUrl");
 export const ANALYTICS_MEASUREMENT_ID_TOKEN = createToken<string | null>(
   "identity.AnalyticsMeasurementId",
 );
+/** Public setting for the web: the AdSense unit of the home page, null for no ads (ADR 0033). */
+export const AD_UNIT_TOKEN = createToken<string | null>("identity.AdUnit");
 
 /** The values of the two auth cookies a request carried (ADR 0010); the routes read them. */
 export interface AuthCookieValues {
@@ -87,6 +89,7 @@ export class AuthController {
     private readonly esiTokens: Pick<EsiTokenUseCase, "getAccessToken"> | null = null,
     @inject(ANALYTICS_MEASUREMENT_ID_TOKEN)
     private readonly analyticsMeasurementId: string | null = null,
+    @inject(AD_UNIT_TOKEN) private readonly adUnit: string | null = null,
   ) {}
 
   startLogin(): LoginStart | ApiErrorResponse {
@@ -200,6 +203,7 @@ export class AuthController {
         ...(this.analyticsMeasurementId === null
           ? {}
           : { analyticsMeasurementId: this.analyticsMeasurementId }),
+        ...(this.adUnit === null ? {} : { adUnit: this.adUnit }),
         ...(session !== null && localRoster && (await localRoster.hasBinding(session))
           ? { rosterAvailable: true as const }
           : {}),

@@ -128,12 +128,7 @@ export class GoogleAnalyticsClient implements Analytics {
   private load(measurementId: string): void {
     if (this.loaded) return;
     this.loaded = true;
-    gtag("consent", "default", {
-      analytics_storage: "granted",
-      ad_storage: "denied",
-      ad_user_data: "denied",
-      ad_personalization: "denied",
-    });
+    // No `consent` command: it would also decide for the ads of the home page (ADR 0033).
     // `set` before `js`: gtag.js starts measuring by itself, before it reads the options of `config`.
     gtag("set", {
       // Without the query and the hash. These two values go with every event.

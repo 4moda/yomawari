@@ -64,6 +64,7 @@ import {
 import { SETTINGS_USECASE_TOKEN, SettingsUseCase } from "../application/identity/settings.usecase";
 import { NodeSessionSecrets } from "../infrastructure/identity/session-secrets.client";
 import {
+  AD_UNIT_TOKEN,
   ANALYTICS_MEASUREMENT_ID_TOKEN,
   AUTH_CONTROLLER_TOKEN,
   AUTH_WEB_URL_TOKEN,
@@ -115,6 +116,7 @@ export interface CoreInputs {
   readonly webUrl: string;
   readonly version?: string;
   readonly analyticsMeasurementId?: string | undefined;
+  readonly adUnit?: string | undefined;
 }
 
 /**
@@ -138,6 +140,7 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
   container.register(ANALYTICS_MEASUREMENT_ID_TOKEN, {
     useValue: inputs.analyticsMeasurementId || null,
   });
+  container.register(AD_UNIT_TOKEN, { useValue: inputs.adUnit || null });
   container.register(SESSION_SECRETS_TOKEN, { useClass: NodeSessionSecrets });
   container.register(ESI_TOKEN_USECASE_TOKEN, { useClass: EsiTokenUseCase });
   container.register(LOGIN_USECASE_TOKEN, {

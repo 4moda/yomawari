@@ -1,0 +1,25 @@
+.ad {
+  padding-bottom: 72px; // like the features above
+  text-align: center;
+}
+
+.place {
+  margin-bottom: var(--space-2);
+
+  // Google had no ad: no empty box is left.
+  &:has([data-ad-status="unfilled"]) {
+    display: none;
+  }
+}
+
+// Google picks a size that fits this width, and sets the height itself.
+.unit {
+  display: block;
+  margin-top: var(--space-2);
+}
+
+@media (width <= 740px) {
+  .ad {
+    padding-bottom: 44px;
+  }
+}

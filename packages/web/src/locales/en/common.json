@@ -494,13 +494,13 @@
     "structures": "Structures: showing Ansiblex jump bridges"
   },
   "analytics": {
-    "title": "Usage statistics",
+    "title": "Usage statistics and personalized ads",
     "cookies": "Cookies",
-    "ask": "Intel Deck needs some cookies to work. If you accept all, Google Analytics also counts your visits with cookies, to help improve Intel Deck. Your character, location and chat logs are not sent.",
+    "ask": "Intel Deck needs some cookies to work, and the ad on its home page can use cookies too. If you accept all, Google Analytics also counts your visits, to help improve Intel Deck, and the ad can be chosen from your visits to websites. Your character, location and chat logs are not sent.",
     "details": "What is sent",
-    "refuse": "Essential only",
+    "refuse": "No, thanks",
     "allow": "Accept all",
-    "help": "Lets Google Analytics count your visits. Your character, location and chat logs are not sent. This applies to this browser."
+    "help": "Lets Google Analytics count your visits, and Google choose the ad on the home page from your visits to websites. Your character, location and chat logs are not sent. This applies to this browser."
   },
   "guide": {
     "title": "Set up intel reports",

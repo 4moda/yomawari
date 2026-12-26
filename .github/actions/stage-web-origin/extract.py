@@ -15,6 +15,7 @@ FILES = {
     "index.html": "text/html; charset=utf-8",
     "map": "text/html; charset=utf-8",
     "licenses.txt": "text/plain; charset=utf-8",
+    "ads.txt": "text/plain; charset=utf-8",
     "data/universe.json": "application/json",
     "data/ships.json": "application/json",
 }

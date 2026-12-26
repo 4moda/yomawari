@@ -68,6 +68,7 @@ const options: AppAuth = {
   secureCookies: auth.secureCookies,
   version: process.env["YOMAWARI_VERSION"] || "dev",
   analyticsMeasurementId: process.env["YOMAWARI_GA_MEASUREMENT_ID"],
+  adUnit: process.env["YOMAWARI_AD_UNIT"],
 };
 const container = createApiContainer({ load: () => Promise.resolve(starMap.graph) }, options);
 // Collect only when enabled and the local store was safely opened (ADR 0014).

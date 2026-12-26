@@ -9,7 +9,14 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-REQUIRED = {"index.html", "map.html", "licenses.txt", "data/universe.json", "data/ships.json"}
+REQUIRED = {
+    "index.html",
+    "map.html",
+    "licenses.txt",
+    "ads.txt",
+    "data/universe.json",
+    "data/ships.json",
+}
 ASSET_LINKS = {"stylesheet", "modulepreload", "preload", "icon"}
 
 

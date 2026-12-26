@@ -47,7 +47,7 @@ describe("GoogleAnalyticsClient", () => {
     client().choose("allowed");
 
     // The options come first: gtag.js does not wait for those of `config`.
-    expect(commands().map(([name]) => name)).toEqual(["consent", "set", "js", "config"]);
+    expect(commands().map(([name]) => name)).toEqual(["set", "js", "config"]);
     expect(commands()).toContainEqual([
       "set",
       expect.objectContaining({
