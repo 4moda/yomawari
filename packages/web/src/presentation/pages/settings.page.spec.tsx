@@ -127,7 +127,7 @@ describe("SettingsPage", () => {
     await act(async () => {});
     fireEvent.click(category("General"));
     const statistics = screen.getByRole<HTMLInputElement>("checkbox", {
-      name: "Usage statistics and ads",
+      name: "Usage statistics and personalized ads",
     });
     expect(statistics.checked).toBe(true);
     fireEvent.click(statistics);
@@ -137,7 +137,9 @@ describe("SettingsPage", () => {
     show(fakeSettings());
     await act(async () => {});
     fireEvent.click(category("General"));
-    expect(screen.queryByRole("checkbox", { name: "Usage statistics and ads" })).toBeNull();
+    expect(
+      screen.queryByRole("checkbox", { name: "Usage statistics and personalized ads" }),
+    ).toBeNull();
   });
 
   it("counts an added channel, without its name, but not a refused one", async () => {

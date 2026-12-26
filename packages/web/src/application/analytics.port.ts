@@ -1,4 +1,5 @@
-/** Whether this browser's visits may be counted; null until the visitor answers. */
+/** Whether this browser's visits may be counted and the ad of the home page may be personalized
+ * (ADR 0033); null until the visitor answers. */
 export type AnalyticsChoice = "allowed" | "refused" | null;
 
 /** The steps of a new user, then which features are used. By name only, without any detail.

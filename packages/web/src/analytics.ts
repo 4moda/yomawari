@@ -8,20 +8,23 @@ export const analytics: Analytics | null =
 
 let settings: Promise<SiteSettings> | undefined;
 
-/** Asks the server once, and only after the visitor allowed Google's scripts. */
-async function allowedSettings(): Promise<SiteSettings> {
-  if (analytics?.choice() !== "allowed") return {};
+/** Asks the server once for the page. */
+function siteSettings(): Promise<SiteSettings> {
   return (settings ??= loadSiteSettings());
 }
 
-/** For a page that does not read the session, which brings the setting too. */
+/**
+ * For a page that does not read the session, which brings the setting too. Only after the visitor
+ * allowed counting.
+ */
 export async function configureAnalytics(): Promise<void> {
-  analytics?.configure((await allowedSettings()).analyticsMeasurementId);
+  if (analytics?.choice() !== "allowed") return;
+  analytics.configure((await siteSettings()).analyticsMeasurementId);
 }
 
-/** The ad unit of the home page (ADR 0033), read together with the analytics setting. */
+/** The ad unit of the home page (ADR 0033). */
 export async function loadAdUnit(): Promise<string | undefined> {
-  return (await allowedSettings()).adUnit;
+  return (await siteSettings()).adUnit;
 }
 
 /** React's `onUncaughtError`: the page went blank. The console still gets the error. */

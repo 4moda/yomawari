@@ -127,11 +127,6 @@ test.describe("usage statistics", () => {
     page,
   }) => {
     const google: string[] = [];
-    const ads: string[] = [];
-    await page.route(/googlesyndication\.com/, (route) => {
-      ads.push(route.request().url());
-      return route.fulfill({ contentType: "text/javascript", body: "" });
-    });
     await page.route(/google(tagmanager|-analytics)\.com/, (route) => {
       google.push(route.request().url());
       return route.fulfill({
@@ -149,23 +144,20 @@ test.describe("usage statistics", () => {
     await page.goto("/");
     await expect(question).toBeVisible();
     await expect(page).toHaveScreenshot("analytics-notice.png");
-    // The home page does not even ask the server for the setting.
-    expect(settings).toEqual([]);
+    // Asked for the ad, without the cookies of the login.
+    await expect.poll(() => settings).toEqual([undefined]);
     await page.getByRole("link", { name: "Launch Intel Map" }).first().click();
     await expect(page).toHaveURL("/map");
     await expect(page.locator("h1")).toBeVisible();
-    expect([...google, ...ads]).toEqual([]);
+    expect(google).toEqual([]);
 
-    await page.goto("/");
     settings.length = 0;
+    await page.goto("/");
     await question.getByRole("button", { name: "Accept all" }).click();
     await expect(question).toBeHidden();
     await expect.poll(() => google.length).toBe(1);
     expect(google[0]).toMatch(/gtag\/js\?id=G-TEST$/);
-    const ad = page.getByRole("complementary", { name: "Advertisements" });
-    await expect(ad).toBeVisible();
-    expect(ads).toEqual([expect.stringMatching(/adsbygoogle\.js\?client=ca-pub-1$/)]);
-    // Asked once, without the cookies of the login.
+    // The same answer of the server also brings the ID.
     expect(settings).toEqual([undefined]);
     await expect.poll(() => page.evaluate(() => document.cookie)).toContain("_ga=1");
 
@@ -176,41 +168,9 @@ test.describe("usage statistics", () => {
     await page.reload();
     await expect(page.getByRole("link", { name: "Launch Intel Map" }).first()).toBeVisible();
     await expect(question).toBeHidden();
-    await expect(ad).toBeHidden();
-    expect(ads).toHaveLength(1);
     expect(await page.evaluate(() => document.cookie)).not.toContain("_ga");
     expect(google).toHaveLength(1);
   });
-
-  for (const [name, width] of [
-    ["ad", 1280],
-    ["ad-mobile", 390],
-  ] as const) {
-    test(`the home page keeps one place for an ad (${name})`, async ({ page }) => {
-      // Not a real ad: a grey box shows the place, at a height that Google often picks.
-      await page.route(/googletagmanager\.com/, (route) => route.fulfill({ body: "" }));
-      await page.route(/googlesyndication\.com/, (route) =>
-        route.fulfill({
-          contentType: "text/javascript",
-          body: 'document.querySelector("ins.adsbygoogle").style.cssText = "background: #888; height: 280px"',
-        }),
-      );
-      await page.addInitScript(() => {
-        localStorage.setItem("yomawari.analytics", "allowed");
-      });
-      await page.setViewportSize({ width, height: 844 });
-      await page.goto("/");
-      const place = page.locator("ins.adsbygoogle");
-      await expect(place).toHaveCSS("background-color", "rgb(136, 136, 136)");
-      await place.scrollIntoViewIfNeeded();
-      await expect(page).toHaveScreenshot(`landing-${name}.png`, { fullPage: true });
-      // Google had no ad to show.
-      await place.evaluate((element) => {
-        element.setAttribute("data-ad-status", "unfilled");
-      });
-      await expect(place).toBeHidden();
-    });
-  }
 
   test("the map takes the setting from the session it reads anyway", async ({ page }) => {
     const google: string[] = [];
@@ -222,17 +182,13 @@ test.describe("usage statistics", () => {
       localStorage.setItem("yomawari.analytics", "allowed");
     });
     let sessions = 0;
-    let ads = 0;
     page.on("request", (request) => {
       if (request.url().endsWith("/api/v1/sessions/current")) sessions++;
-      if (request.url().includes("googlesyndication")) ads++;
     });
     await page.goto("/map");
     await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
     await expect.poll(() => google).toHaveLength(1);
     expect(sessions).toBe(1);
-    // No third-party ads where the visitor is logged in (ADR 0033).
-    expect(ads).toBe(0);
   });
 
   test("the login page asks too, and the settings can change the answer", async ({ page }) => {
@@ -244,15 +200,70 @@ test.describe("usage statistics", () => {
     await page.goto("/map#/settings");
     const settings = page.getByRole("dialog");
     await settings.getByRole("button", { name: "General" }).click();
-    const statistics = settings.getByRole("checkbox", { name: "Usage statistics and ads" });
+    const statistics = settings.getByRole("checkbox", {
+      name: "Usage statistics and personalized ads",
+    });
     await expect(statistics).not.toBeChecked();
     await expect(settings).toHaveScreenshot("analytics-setting.png");
     await page.keyboard.press("Escape");
     await logOut(page);
     await expect(question).toBeVisible();
     await expect(page).toHaveScreenshot("analytics-login.png");
-    await question.getByRole("button", { name: "Essential only" }).click();
+    await question.getByRole("button", { name: "No, thanks" }).click();
     await expect(question).toBeHidden();
+  });
+});
+
+test.describe("the ad of the home page", () => {
+  // Not a real ad: a grey box shows the place, at a height that Google often picks.
+  const script = `
+    document.querySelector("ins.adsbygoogle").style.cssText = "background: #888; height: 280px";
+    window.googlefc.showRevocationMessage = () => { window.askedAgain = true };
+    for (const { CONSENT_API_READY } of window.googlefc.callbackQueue) CONSENT_API_READY();
+    window.googlefc.callbackQueue = { push: ({ CONSENT_API_READY }) => CONSENT_API_READY() };
+  `;
+  let ads: string[];
+  test.beforeEach(async ({ page }) => {
+    ads = [];
+    await page.route(/googlesyndication\.com/, (route) => {
+      ads.push(route.request().url());
+      return route.fulfill({ contentType: "text/javascript", body: script });
+    });
+    await page.route("**/api/v1/sessions/current", async (route) => {
+      const response = await route.fetch();
+      const settings = (await response.json()) as object;
+      await route.fulfill({ response, json: { ...settings, adUnit: "ca-pub-1/2" } });
+    });
+  });
+
+  for (const [name, width] of [
+    ["ad", 1280],
+    ["ad-mobile", 390],
+  ] as const) {
+    test(`has one place and a way back to Google's question (${name})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/");
+      const place = page.locator("ins.adsbygoogle");
+      await expect(place).toHaveCSS("background-color", "rgb(136, 136, 136)");
+      expect(ads).toEqual([expect.stringMatching(/adsbygoogle\.js\?client=ca-pub-1$/)]);
+      const options = page.getByRole("button", { name: "Ad privacy settings" });
+      await expect(options).toBeVisible();
+      await expect(page).toHaveScreenshot(`landing-${name}.png`, { fullPage: true });
+      await options.click();
+      expect(await page.evaluate(() => Reflect.get(window, "askedAgain") as unknown)).toBe(true);
+      // Google had no ad to show: only the way back stays.
+      await place.evaluate((element) => {
+        element.setAttribute("data-ad-status", "unfilled");
+      });
+      await expect(place).toBeHidden();
+      await expect(options).toBeVisible();
+    });
+  }
+
+  test("is not on the map, where the visitor is logged in", async ({ page }) => {
+    await page.goto("/map");
+    await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
+    expect(ads).toEqual([]);
   });
 });
 

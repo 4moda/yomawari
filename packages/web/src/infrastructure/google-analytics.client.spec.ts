@@ -47,7 +47,7 @@ describe("GoogleAnalyticsClient", () => {
     client().choose("allowed");
 
     // The options come first: gtag.js does not wait for those of `config`.
-    expect(commands().map(([name]) => name)).toEqual(["consent", "set", "js", "config"]);
+    expect(commands().map(([name]) => name)).toEqual(["set", "js", "config"]);
     expect(commands()).toContainEqual([
       "set",
       expect.objectContaining({
@@ -76,7 +76,6 @@ describe("GoogleAnalyticsClient", () => {
     analytics.choose("allowed");
     document.cookie = "_ga=1; Path=/";
     document.cookie = "_ga_TEST=1; Path=/";
-    document.cookie = "__gads=1; Path=/";
     document.cookie = "other=1; Path=/";
 
     localStorage.setItem("yomawari.analytics", "refused");

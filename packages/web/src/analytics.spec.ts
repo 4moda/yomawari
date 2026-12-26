@@ -7,7 +7,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("asks the server for the settings once, and only after the visitor allowed counting", async () => {
+it("asks the server for the settings once, and for counting only after the visitor allowed it", async () => {
   const fetchFn = vi.fn(() =>
     Promise.resolve(
       new Response('{"analyticsMeasurementId":"G-TEST","adUnit":"ca-pub-1/2"}', { status: 200 }),
@@ -17,7 +17,6 @@ it("asks the server for the settings once, and only after the visitor allowed co
   await configureAnalytics();
   analytics?.choose("refused");
   await configureAnalytics();
-  expect(await loadAdUnit()).toBeUndefined();
   expect(fetchFn).not.toHaveBeenCalled();
 
   analytics?.choose("allowed");

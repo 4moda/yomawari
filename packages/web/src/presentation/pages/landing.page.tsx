@@ -15,7 +15,7 @@ export function LandingPage({
 }: {
   readonly autoOpen: boolean;
   readonly saveAutoOpen: (enabled: boolean) => void;
-  /** Left out of the static HTML: it depends on the visitor's answer. */
+  /** Left out of the static HTML: only the server knows whether the site has ads. */
   readonly ad?: ReactNode;
 }) {
   // The static HTML has no access to this browser's preference.

@@ -128,13 +128,7 @@ export class GoogleAnalyticsClient implements Analytics {
   private load(measurementId: string): void {
     if (this.loaded) return;
     this.loaded = true;
-    gtag("consent", "default", {
-      analytics_storage: "granted",
-      // The same answer allows the cookies of the ad on the home page (ADR 0033).
-      ad_storage: "granted",
-      ad_user_data: "denied",
-      ad_personalization: "denied",
-    });
+    // No `consent` command: it would also decide for the ads of the home page (ADR 0033).
     // `set` before `js`: gtag.js starts measuring by itself, before it reads the options of `config`.
     gtag("set", {
       // Without the query and the hash. These two values go with every event.
@@ -153,14 +147,10 @@ export class GoogleAnalyticsClient implements Analytics {
     document.head.append(script);
   }
 
-  /** Also those of the ad on the home page, which Google may set for the whole domain. */
   private deleteCookies(): void {
-    const domain = window.location.hostname.split(".").slice(-2).join(".");
     for (const cookie of document.cookie.split("; ")) {
       const name = cookie.split("=")[0] ?? "";
-      if (!/^(_ga(_|$)|__(gads|gpi|eoi)$)/.test(name)) continue;
-      document.cookie = `${name}=; Max-Age=0; Path=/`;
-      document.cookie = `${name}=; Max-Age=0; Path=/; Domain=${domain}`;
+      if (/^_ga(_|$)/.test(name)) document.cookie = `${name}=; Max-Age=0; Path=/`;
     }
   }
 }

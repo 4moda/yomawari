@@ -39,7 +39,7 @@ function show(analytics: Analytics | null) {
 
 describe("AnalyticsNotice", () => {
   it.each([
-    ["Essential only", "refused"],
+    ["No, thanks", "refused"],
     ["Accept all", "allowed"],
   ])("asks until %s is pressed", (button, answer) => {
     const analytics = fakeAnalytics();

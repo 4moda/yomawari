@@ -27,7 +27,7 @@ if (import.meta.env.MODE !== "desktop" && window.location.pathname === "/") {
     const { LandingPage } = await import("./presentation/pages/landing.page");
     const root = document.getElementById("root");
     if (root === null) throw new Error("#root element is missing from index.html");
-    const ads = new GoogleAdsClient(loadAdUnit);
+    const ads = new GoogleAdsClient(loadAdUnit, () => analytics?.choice() === "allowed");
     const page = (
       <I18nProvider>
         <AnalyticsProvider analytics={analytics}>

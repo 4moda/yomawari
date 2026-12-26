@@ -53,8 +53,8 @@
 | 持ち主 | `OwnerId` | 設定や Ansiblex などの持ち主を示すキー（shared-kernel）。今はログインしたキャラクター（`character:<CharacterId>`） |
 | 設定 | `Settings` | 持ち主ごとの設定（インテルのチャンネル名、見張りの範囲、表示の言語、敵の報告を残す時間）。時刻は EVE Time（UTC）に固定 |
 | 利用規約への同意 | `TermsAcceptance` | 持ち主が同意した利用規約の版と日時。今の版に同意するまで地図を使えない |
-| 計測と広告の同意 | `AnalyticsChoice` | 利用状況を Google Analytics で数え、紹介ページに広告を出してよいかの答え。ブラウザーごとに覚え、答えるまではどちらもしない |
-| 広告枠 | `AdUnit` | 紹介ページに 1 つだけ置く Google AdSense の枠。AdSense のアカウントと枠の番号の組 |
+| 計測と個人最適化の同意 | `AnalyticsChoice` | 利用状況を Google Analytics で数え、紹介ページの広告を個人に合わせてよいかの答え。ブラウザーごとに覚え、答えるまではどちらもしない |
+| 広告枠 | `AdUnit` | 紹介ページに 1 つだけ置く Google AdSense の枠。AdSense のアカウントと枠の番号の組（[ADR 0033](../adr/0033-ads-on-the-home-page.md)） |
 | 計測する操作・失敗 | `AnalyticsAction`・`AnalyticsProblem` | 同意した人についてだけ数える、決まった名前の操作と失敗。中身（名前、星系、エラーの文面）は付けない |
 | 保存データの削除 | `DeleteSavedData` | 本人の設定、Ansiblex、同意の記録、セッションを server から消してログアウトすること |
 | 持ち主の識別子 | `CharacterOwner` / `ownerHash` | EVE がキャラクターと EVE アカウントの組ごとに返す値。前回のログインと違えば、キャラクターが譲渡されたとみなす |

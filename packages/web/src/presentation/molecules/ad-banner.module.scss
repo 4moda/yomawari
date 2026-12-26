@@ -1,6 +1,10 @@
 .ad {
   padding-bottom: 72px; // like the features above
   text-align: center;
+}
+
+.place {
+  margin-bottom: var(--space-2);
 
   // Google had no ad: no empty box is left.
   &:has([data-ad-status="unfilled"]) {

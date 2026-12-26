@@ -33,7 +33,7 @@
       "text": [
         "Your chat logs (your intel channels, and Local to find your system) are read in your browser. Chat messages are not sent to the server. When a line looks like an enemy report, only the words in it that may be a character's name are sent, to look them up at CCP. They are not stored in the database. What you type into the system search is also sent to the server, and not stored.",
         "Cookies that Intel Deck needs to work: they keep you logged in and give access to the kill files.",
-        "Your browser also remembers the log folder you chose, how you left the map and the feed, and whether you allowed usage statistics and ads."
+        "Your browser also remembers the log folder you chose, how you left the map and the feed, and whether you allowed usage statistics and personalized ads."
       ]
     },
     {
@@ -54,9 +54,9 @@
     {
       "heading": "Ads",
       "text": [
-        "Google AdSense may show an ad on the home page, to help pay for the server. This happens only on the hosted site, and only if you allow it together with the usage statistics. Nothing is loaded from Google AdSense before you allow it, everything works without it, and the map has no ads.",
-        "Intel Deck asks Google for ads that are not personalized. To show them, count them and prevent abuse, Google and its advertising partners can still use cookies, your IP address, your kind of device and browser, and your approximate region. Intel Deck does not send them your character, your location or your chat logs.",
-        "You can stop it at any time in Settings, under General. Google's cookies on this site are then deleted. Your choices for ads from Google: adssettings.google.com. How Google uses the data: policies.google.com/technologies/partner-sites"
+        "The home page of the hosted site can show an ad from Google AdSense, to help pay for the server. The map has no ads.",
+        "When you open the home page, Google and other advertising companies can use cookies or similar IDs, your IP address, your kind of device and browser, and your approximate region. They use them to show and count ads and to prevent abuse. Only if you accepted all cookies, they also use them to choose ads from your earlier visits to this and other websites; you can stop this in Settings, under General. Intel Deck does not send them your character, your location or your chat logs.",
+        "In the European Economic Area, the United Kingdom and Switzerland, Google first asks for your consent on the home page. You can change your answer there, under “Ad privacy settings”. You can also turn personalized ads off at adssettings.google.com or aboutads.info. How Google uses the data: policies.google.com/technologies/partner-sites"
       ]
     },
     {

@@ -1,66 +1,41 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Ads, AdUnit } from "../../application/ads.port";
-import type { Analytics, AnalyticsChoice } from "../../application/analytics.port";
-import { AnalyticsProvider } from "../providers/analytics.provider";
 import { AdBanner } from "./ad-banner.component";
 
 const banner = () => screen.queryByRole("complementary", { name: "Advertisements" });
+const options = () => screen.queryByRole("button", { name: "Ad privacy settings" });
 
 async function show(unit: AdUnit | null) {
-  let choice: AnalyticsChoice = null;
-  let changed: () => void = () => undefined;
-  const analytics: Analytics = {
-    choice: () => choice,
-    choose: (answer) => {
-      choice = answer;
-      changed();
-    },
-    forget: () => undefined,
-    count: () => undefined,
-    countProblem: () => undefined,
-    configure: () => undefined,
-    subscribe: (onChange) => {
-      changed = onChange;
-      return () => undefined;
-    },
+  const ads = {
+    load: vi.fn<Ads["load"]>(() => Promise.resolve(unit)),
+    fill: vi.fn<Ads["fill"]>(),
+    whenReady: vi.fn<Ads["whenReady"]>(),
+    askAgain: vi.fn<Ads["askAgain"]>(),
   };
-  const ads = { load: vi.fn<Ads["load"]>(() => Promise.resolve(unit)), fill: vi.fn<Ads["fill"]>() };
-  render(
-    <AnalyticsProvider analytics={analytics}>
-      <AdBanner ads={ads} />
-    </AnalyticsProvider>,
-  );
-  const answer = async (value: "allowed" | "refused") => {
-    await act(async () => {
-      analytics.choose(value);
-      await Promise.resolve();
-    });
-  };
+  render(<AdBanner ads={ads} />);
   await act(() => Promise.resolve());
-  return { ads, answer };
+  return ads;
 }
 
 describe("AdBanner", () => {
-  it("shows and fills one ad only while the visitor allows it", async () => {
-    const { ads, answer } = await show({ client: "ca-pub-1", slot: "2" });
-    await answer("refused");
-    expect(ads.load).not.toHaveBeenCalled();
-    expect(banner()).toBeNull();
-
-    await answer("allowed");
+  it("fills one ad, and offers Google's question again once it can", async () => {
+    const ads = await show({ client: "ca-pub-1", slot: "2" });
     const place = banner()?.querySelector("ins.adsbygoogle");
     expect(place?.getAttribute("data-ad-client")).toBe("ca-pub-1");
     expect(place?.getAttribute("data-ad-slot")).toBe("2");
     expect(ads.fill).toHaveBeenCalledOnce();
+    expect(options()).toBeNull();
 
-    await answer("refused");
-    expect(banner()).toBeNull();
+    act(() => {
+      ads.whenReady.mock.calls[0]?.[0]();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Ad privacy settings" }));
+    expect(ads.askAgain).toHaveBeenCalledOnce();
   });
 
   it("shows nothing on a site without ads", async () => {
-    const { ads, answer } = await show(null);
-    await answer("allowed");
+    const ads = await show(null);
     expect(banner()).toBeNull();
     expect(ads.fill).not.toHaveBeenCalled();
   });

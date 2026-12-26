@@ -64,7 +64,8 @@ Mappings:
     dev: { MeasurementId: "" }
     prd: { MeasurementId: "G-KMFLQG69NS" }
   # AdSense unit of the home page (ADR 0033). Public. Empty: no ads.
-  # Once Google has approved the site, prd gets "ca-pub-9791628796538647/<slot of the ad unit>".
+  # Once Google has approved the site and its consent messages are published, prd gets
+  # "ca-pub-9791628796538647/<slot of the ad unit>".
   AdsByPhase:
     dev: { Unit: "" }
     prd: { Unit: "" }
