@@ -26,7 +26,11 @@ const login: SsoLogin = {
 /** Accepts the code "good" with the verifier "verifier-1" only; "blank" gives a nameless login. */
 function fakeSso(): EveSso {
   return {
-    startLogin: () => ({ url: "https://sso.test/authorize", state: "s1", codeVerifier: "v1" }),
+    startLogin: () => ({
+      url: "https://sso.test/authorize",
+      state: "s1",
+      codeVerifier: "v1",
+    }),
     exchangeCode: (code, verifier) => {
       if (verifier !== "verifier-1") {
         return Promise.reject(new SsoInvalidGrantError("SENTINEL_INVALID_GRANT_VERIFIER"));
@@ -96,7 +100,7 @@ const now = () => new Date("2026-12-07T12:00:00Z");
 const callback: FinishLoginInput = {
   code: "good",
   state: "state-1",
-  pending: { state: "state-1", codeVerifier: "verifier-1" },
+  pending: { state: "state-1", codeVerifier: "verifier-1", add: false },
   oldSecret: null,
 };
 
@@ -106,7 +110,16 @@ function useCase(
   ownedData: OwnedDataLifetime | null = null,
   owner: ConstructorParameters<typeof LoginUseCase>[5] = null,
 ) {
-  return new LoginUseCase(fakeSso(), sessions, fakeSecrets(), esiTokens, ownedData, owner, now);
+  return new LoginUseCase(
+    fakeSso(),
+    sessions,
+    fakeSecrets(),
+    esiTokens,
+    ownedData,
+    owner,
+    null,
+    now,
+  );
 }
 
 describe("LoginUseCase", () => {
@@ -189,12 +202,16 @@ describe("LoginUseCase", () => {
     ["no state", { state: undefined }, "state_mismatch"],
     [
       "an empty state",
-      { state: "", pending: { state: "", codeVerifier: "verifier-1" } },
+      { state: "", pending: { state: "", codeVerifier: "verifier-1", add: false } },
       "state_mismatch",
     ],
     ["no code (declined)", { code: undefined }, "missing_code"],
     ["a code CCP refuses with invalid_grant", { code: "bad" }, "invalid_grant"],
-    ["another verifier", { pending: { state: "state-1", codeVerifier: "x" } }, "invalid_grant"],
+    [
+      "another verifier",
+      { pending: { state: "state-1", codeVerifier: "x", add: false } },
+      "invalid_grant",
+    ],
     ["an upstream exchange error", { code: "upstream-error" }, "code_exchange_failed"],
     ["a login that breaks a session rule", { code: "blank" }, "invalid_session"],
   ])("fails with %s using a fixed reason code and saves nothing", async (_, overrides, reason) => {

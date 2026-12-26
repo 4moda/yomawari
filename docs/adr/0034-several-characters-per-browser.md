@@ -4,7 +4,7 @@
 
 ## 決定
 
-- 最初にログインしたキャラクターを *main*、後から足したキャラクターを *linked* と呼ぶ。ブラウザーの Cookie は main の *Session* だけを指し、main の Session が linked の Session の一覧を持つ。
+- 最初にログインしたキャラクターを *main*、後から足したキャラクターを *linked* と呼ぶ。ブラウザーの Cookie は main の *Session* だけを指し、linked の Session の一覧をその隣の行に持つ。
 - linked の Session は main と同じ形で保存し、EVE の認可もそれぞれが持つ。linked の Session の秘密の値はブラウザーに渡さない。Cookie だけで linked の Session に入ることはできない。
 - 足すときは、main のログイン中に EVE SSO をもう一度通す。別の EVE アカウントのキャラクターも足せる。
 - 期限はどの Session も、そのキャラクターのログインから 30 日。linked の期限が切れたら一覧に残し、ログインし直せるようにする。main の期限が切れたら、一覧ごと終わる。

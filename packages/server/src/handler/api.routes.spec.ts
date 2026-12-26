@@ -52,6 +52,7 @@ const auth: ApiControllers["auth"] = {
       clearSession: cookies.session !== undefined && cookies.session !== "s1",
     }),
   logout: () => Promise.resolve(),
+  removeCharacter: (cookies) => Promise.resolve(cookies.session === "s1"),
   authenticate: (cookies) =>
     Promise.resolve({
       characterId: cookies.session === "s1" ? toCharacterId(90000001) : null,

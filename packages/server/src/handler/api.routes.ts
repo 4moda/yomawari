@@ -2,6 +2,8 @@ import { apiError, isApiErrorResponse, type ApiErrorCode } from "@yomawari/share
 import {
   AUTH_CALLBACK_PATH,
   AUTH_LOGIN_PATH,
+  AUTH_ADD_QUERY,
+  AUTH_LINKED_CHARACTER_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
@@ -90,7 +92,7 @@ export interface ApiControllers {
     Partial<Pick<JumpBridgeController, "sync">>;
   readonly auth: Pick<
     AuthController,
-    "startLogin" | "callback" | "me" | "logout" | "authenticate" | "esiToken"
+    "startLogin" | "callback" | "me" | "logout" | "removeCharacter" | "authenticate" | "esiToken"
   >;
   readonly settings: Pick<SettingsController, "get" | "update">;
   readonly terms: Pick<TermsController, "acceptedVersion" | "accept">;
@@ -122,6 +124,13 @@ const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, Exclude<ApiStatus, 200 | 20
 
 /** How long the login cookie lives: the user has this long at CCP. */
 const LOGIN_COOKIE_SECONDS = 10 * 60;
+
+/** The character in the path, or undefined when it is not an ID (checkCharacterParam refuses it). */
+function characterParam(params: ApiRequest["params"]): number | undefined {
+  const raw = params?.["characterId"] ?? "";
+  const id = Number(raw);
+  return /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(id) ? id : undefined;
+}
 
 function checkCharacterParam(
   params: ApiRequest["params"],
@@ -230,8 +239,8 @@ function createSessionRoutes(
       path: AUTH_LOGIN_PATH,
       access: "public",
       responses: [302, 503],
-      handle: () => {
-        const start = auth.startLogin();
+      handle: ({ query }) => {
+        const start = auth.startLogin(query[AUTH_ADD_QUERY.name] === AUTH_ADD_QUERY.value);
         if (isApiErrorResponse(start)) return reply(start);
         return Promise.resolve({
           status: 302,
@@ -379,7 +388,10 @@ export function createApiRoutes(
     routes: sessionRoutes,
   } = createSessionRoutes(auth, settings, options, terms);
 
-  /** For what needs the character's own ESI token: 401 without a session, 403 for another character. */
+  /**
+   * For what needs the character's own ESI token: 401 without a session, 403 for a character that
+   * is not logged in in this browser.
+   */
   const asCharacter = async (
     cookies: ApiRequest["cookies"],
     params: ApiRequest["params"],
@@ -389,11 +401,14 @@ export function createApiRoutes(
     ) => unknown,
     okStatus: 200 | 202 = 200,
   ): Promise<ApiReply> => {
-    const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
+    const { characterId, clearSession } = await auth.authenticate(
+      cookieValues(cookies),
+      characterParam(params),
+    );
     if (characterId === null) return loginRequired(clearSession);
     const mismatch = checkCharacterParam(params, characterId);
     if (mismatch !== null) return mismatch;
-    const esi = await auth.esiToken(cookieValues(cookies));
+    const esi = await auth.esiToken(cookieValues(cookies), characterId);
     // The session ended between the two reads.
     if (esi.clearSession) return loginRequired(true);
     const body = await call(esi, characterId);
@@ -415,6 +430,21 @@ export function createApiRoutes(
         Promise.resolve({ status: 200, body: controllers.health.check(), noStore: true }),
     },
     ...sessionRoutes,
+    {
+      // Takes an added character out of this browser (ADR 0034). The main one logs out instead.
+      // The handler refuses it from other origins (ADR 0010).
+      method: "DELETE",
+      path: AUTH_LINKED_CHARACTER_PATH,
+      access: "session",
+      responses: [204, 400, 401],
+      handle: async ({ params, cookies }) => {
+        const characterId = characterParam(params);
+        if (characterId === undefined)
+          return reply(apiError("badRequest", "characterId must be a positive integer"));
+        const removed = await auth.removeCharacter(cookieValues(cookies), characterId);
+        return removed ? { status: 204, noStore: true } : loginRequired(true);
+      },
+    },
     {
       // The handler refuses it from other origins (ADR 0010).
       method: "PUT",
@@ -459,7 +489,7 @@ export function createApiRoutes(
       access: "session",
       responses: [200, 400, 401, 403],
       handle: async ({ params, cookies }) => {
-        const authResult = await auth.authenticate(cookieValues(cookies));
+        const authResult = await auth.authenticate(cookieValues(cookies), characterParam(params));
         if (authResult.characterId === null) {
           return {
             status: 401,
@@ -481,7 +511,7 @@ export function createApiRoutes(
       access: "session",
       responses: [200, 400, 401, 403],
       handle: async ({ params, cookies, body: requestBody }) => {
-        const authResult = await auth.authenticate(cookieValues(cookies));
+        const authResult = await auth.authenticate(cookieValues(cookies), characterParam(params));
         if (authResult.characterId === null) {
           return {
             status: 401,
@@ -510,7 +540,8 @@ export function createApiRoutes(
               characterId,
               esi,
               async () =>
-                (await auth.authenticate(cookieValues(cookies))).characterId === characterId,
+                (await auth.authenticate(cookieValues(cookies), characterId)).characterId ===
+                characterId,
             ) ?? apiError("unavailable", "Ansiblex sync unavailable"),
         ),
     },

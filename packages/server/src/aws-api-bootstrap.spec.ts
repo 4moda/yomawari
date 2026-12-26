@@ -356,8 +356,8 @@ describe("bootstrapApiLambda", () => {
     );
     expect(logout.statusCode).toBe(204);
     expect(revoke).toHaveBeenCalledExactlyOnceWith(token);
-    expect(dynamo.mock.calls.at(-1)?.[0]).toBeInstanceOf(DeleteItemCommand);
-    expect(dynamo.mock.calls.at(-1)?.[0].input).toMatchObject({
+    const deletions = dynamo.mock.calls.filter(([command]) => command instanceof DeleteItemCommand);
+    expect(deletions.at(-1)?.[0].input).toMatchObject({
       TableName: config("dev").tableName,
       ReturnValues: "ALL_OLD",
     });

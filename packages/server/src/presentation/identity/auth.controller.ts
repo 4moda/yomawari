@@ -1,16 +1,29 @@
 import { log } from "../../utils/logger";
 import { apiError, type ApiErrorResponse } from "@yomawari/shared/api-error";
 import type { SessionEndHooks } from "../../application/identity/delete-saved-data.usecase";
-import { AUTH_FAILED_QUERY, type AuthMeResponse, type EventStream } from "@yomawari/shared/auth";
+import {
+  AUTH_FAILED_QUERY,
+  type AuthLinkedCharacter,
+  type AuthMeResponse,
+  type EventStream,
+} from "@yomawari/shared/auth";
 import { inject } from "../../di/inject";
 import { injectable } from "../../di/injectable";
 import { createToken } from "../../di/token";
-import type { CharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
+import {
+  toCharacterId,
+  type CharacterId,
+} from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import {
   ESI_TOKEN_USECASE_TOKEN,
   type EsiAccessToken,
   type EsiTokenUseCase,
 } from "../../application/identity/esi-token.usecase";
+import {
+  LINKED_CHARACTERS_USECASE_TOKEN,
+  type LinkedCharacter,
+  type LinkedCharactersUseCase,
+} from "../../application/identity/linked-characters.usecase";
 import {
   LOGIN_USECASE_TOKEN,
   type LoginUseCase,
@@ -36,7 +49,10 @@ export const AD_UNIT_TOKEN = createToken<string | null>("identity.AdUnit");
 
 /** The values of the two auth cookies a request carried (ADR 0010); the routes read them. */
 export interface AuthCookieValues {
-  /** The login cookie: `<state>.<codeVerifier>` (both base64url, so neither has a dot). */
+  /**
+   * The login cookie: `<state>.<codeVerifier>` (both base64url, so neither has a dot), and `.add`
+   * after it when the login adds a character.
+   */
   readonly login: string | undefined;
   /** The session cookie: the session's secret. */
   readonly session: string | undefined;
@@ -62,7 +78,7 @@ export interface AuthEsiTokenResult {
   readonly refreshFailed?: true;
 }
 
-/** Back to the web, with the new session's secret and lifetime on success. */
+/** Back to the web, with the secret and lifetime of a session that replaces the browser's. */
 interface CallbackResult {
   readonly redirect: string;
   readonly session: { readonly secret: string; readonly maxAgeSeconds: number } | null;
@@ -87,12 +103,18 @@ export class AuthController {
     @inject(ANALYTICS_MEASUREMENT_ID_TOKEN)
     private readonly analyticsMeasurementId: string | null = null,
     @inject(AD_UNIT_TOKEN) private readonly adUnit: string | null = null,
+    @inject(LINKED_CHARACTERS_USECASE_TOKEN)
+    private readonly linked: Pick<
+      LinkedCharactersUseCase,
+      "of" | "sessionOf" | "remove"
+    > | null = null,
   ) {}
 
-  startLogin(): LoginStart | ApiErrorResponse {
+  /** `add`: the character joins the session the browser has (ADR 0034). */
+  startLogin(add = false): LoginStart | ApiErrorResponse {
     if (this.login === null) return notConfigured();
     const { url, state, codeVerifier } = this.login.start();
-    return { redirect: url, loginCookie: `${state}.${codeVerifier}` };
+    return { redirect: url, loginCookie: `${state}.${codeVerifier}${add ? ".add" : ""}` };
   }
 
   /**
@@ -134,6 +156,7 @@ export class AuthController {
       return failed;
     }
     logLogin(result.session);
+    if (result.kind === "added") return { redirect: new URL(this.webUrl).href, session: null };
     const maxAgeSeconds = Math.floor((result.session.expiresAt.getTime() - Date.now()) / 1000);
     return {
       redirect: new URL(this.webUrl).href,
@@ -141,14 +164,35 @@ export class AuthController {
     };
   }
 
-  /** Resolves the logged-in character id from the session cookie, if any. */
-  async authenticate(cookies: AuthCookieValues): Promise<AuthSessionResult> {
+  /**
+   * The character the request acts as, if any: `requested` when it is logged in in this browser,
+   * and the main character otherwise. The caller refuses a request for a third one.
+   */
+  async authenticate(cookies: AuthCookieValues, requested?: number): Promise<AuthSessionResult> {
     const session =
       this.login === null ? null : await this.sessions.current(cookies.session ?? null);
+    const acting =
+      session === null || requested === undefined ? null : await this.sessionOf(session, requested);
     return {
-      characterId: session?.characterId ?? null,
+      characterId: (acting ?? session)?.characterId ?? null,
       clearSession: session === null && cookies.session !== undefined,
     };
+  }
+
+  private async sessionOf(
+    main: SessionMetadata,
+    characterId: number,
+  ): Promise<SessionMetadata | null> {
+    if (characterId === main.characterId) return main;
+    return (await this.linked?.sessionOf(main, toCharacterId(characterId))) ?? null;
+  }
+
+  /** Takes an added character out of this browser. False without an active session. */
+  async removeCharacter(cookies: AuthCookieValues, characterId: number): Promise<boolean> {
+    const main = await this.sessions.current(cookies.session ?? null);
+    if (main === null) return false;
+    await this.linked?.remove(main, toCharacterId(characterId));
+    return true;
   }
 
   /**
@@ -156,13 +200,13 @@ export class AuthController {
    * expired/unknown session cookie; on refresh failure (revoked token or upstream error), logs a
    * brief warning without secrets and returns `token: null` so the caller can fall back to data without ESI personalization.
    */
-  async esiToken(cookies: AuthCookieValues): Promise<AuthEsiTokenResult> {
-    const session =
-      this.login === null ? null : await this.sessions.current(cookies.session ?? null);
-    if (session === null) {
+  async esiToken(cookies: AuthCookieValues, requested?: number): Promise<AuthEsiTokenResult> {
+    const main = this.login === null ? null : await this.sessions.current(cookies.session ?? null);
+    if (main === null) {
       return { token: null, clearSession: cookies.session !== undefined };
     }
-    if (this.esiTokens === null) {
+    const session = requested === undefined ? main : await this.sessionOf(main, requested);
+    if (session === null || this.esiTokens === null) {
       return { token: null, clearSession: false };
     }
     try {
@@ -203,6 +247,9 @@ export class AuthController {
                 createdAt: session.createdAt.toISOString(),
                 expiresAt: session.expiresAt.toISOString(),
               },
+        ...(session === null || this.linked === null
+          ? {}
+          : { linkedCharacters: (await this.linked.of(session)).map(linkedCharacterDto) }),
       },
       clearSession: session === null && cookies.session !== undefined,
     };
@@ -218,14 +265,28 @@ export class AuthController {
   }
 }
 
+function linkedCharacterDto({
+  characterId,
+  characterName,
+  session,
+}: LinkedCharacter): AuthLinkedCharacter {
+  return {
+    characterId,
+    characterName,
+    scopes: [...(session?.scopes ?? [])],
+    loginRequired: session === null,
+  };
+}
+
 function notConfigured(): ApiErrorResponse {
   return apiError("unavailable", "SSO not configured");
 }
 
 function pendingLogin(cookie: string | undefined): PendingLogin | null {
-  const [state, codeVerifier, extra] = cookie?.split(".") ?? [];
+  const [state, codeVerifier, purpose, extra] = cookie?.split(".") ?? [];
   if (state === undefined || codeVerifier === undefined || extra !== undefined) return null;
-  return { state, codeVerifier };
+  if (purpose !== undefined && purpose !== "add") return null;
+  return { state, codeVerifier, add: purpose === "add" };
 }
 
 /** Record the successful grant without identifiers or token values. */

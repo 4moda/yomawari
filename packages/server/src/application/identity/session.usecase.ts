@@ -9,6 +9,10 @@ import {
 } from "@yomawari/shared/domain/identity/session.entity";
 import { ESI_TOKEN_USECASE_TOKEN, type EsiTokenUseCase } from "./esi-token.usecase";
 import { EVE_SSO_TOKEN, SsoInvalidGrantError, type EveSso } from "./eve-sso.port";
+import {
+  LINKED_SESSION_REPOSITORY_TOKEN,
+  type LinkedSessionRepository,
+} from "./linked-session-repository.port";
 import { SESSION_REPOSITORY_TOKEN, type SessionRepository } from "./session-repository.port";
 import { SESSION_SECRETS_TOKEN, type SessionSecrets } from "./session-secrets.port";
 
@@ -22,6 +26,8 @@ export class SessionUseCase {
     @inject(EVE_SSO_TOKEN) private readonly sso: EveSso | null,
     @inject(ESI_TOKEN_USECASE_TOKEN)
     private readonly esiTokens: Pick<EsiTokenUseCase, "evict"> | null = null,
+    @inject(LINKED_SESSION_REPOSITORY_TOKEN)
+    private readonly links: Pick<LinkedSessionRepository, "get" | "delete"> | null = null,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -43,8 +49,9 @@ export class SessionUseCase {
   }
 
   /**
-   * Deletes the session and revokes its refresh token at CCP, if it has one. The revocation is
-   * best effort: a failure is logged and the logout still counts.
+   * Deletes the session and revokes its refresh token at CCP, if it has one, and then does the
+   * same for the characters added to it (ADR 0034). The revocation is best effort: a failure is
+   * logged and the logout still counts.
    */
   async logOut(
     secret: string | null,
@@ -55,6 +62,24 @@ export class SessionUseCase {
   }
 
   async logOutById(
+    id: SessionId,
+    onEnd?: (id: SessionId) => void,
+    afterRemoved?: (id: SessionId) => Promise<void>,
+  ): Promise<void> {
+    await this.end(id, onEnd, afterRemoved);
+    if (this.links === null) return;
+    try {
+      const linked = await this.links.get(id);
+      if (linked.length === 0) return;
+      await Promise.all(linked.map(({ sessionId }) => this.end(sessionId)));
+      await this.links.delete(id);
+    } catch {
+      // No browser can reach them any more, and they expire like any session.
+      log.warn({ event: "linked_sessions_end_failed" });
+    }
+  }
+
+  private async end(
     id: SessionId,
     onEnd?: (id: SessionId) => void,
     afterRemoved?: (id: SessionId) => Promise<void>,

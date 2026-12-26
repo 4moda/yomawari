@@ -7,6 +7,10 @@ import {
   ownerIdForCharacter,
   type OwnerId,
 } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
+import {
+  LINKED_CHARACTERS_USECASE_TOKEN,
+  type LinkedCharactersUseCase,
+} from "./linked-characters.usecase";
 import { SESSION_REPOSITORY_TOKEN, type SessionRepository } from "./session-repository.port";
 import { SESSION_USECASE_TOKEN, type SessionUseCase } from "./session.usecase";
 
@@ -35,6 +39,8 @@ export class DeleteSavedDataUseCase {
     @inject(SESSION_REPOSITORY_TOKEN)
     private readonly stored: Pick<SessionRepository, "idsOf" | "forgetIds">,
     @inject(OWNED_DATA_STORES_TOKEN) private readonly stores: readonly OwnedDataStore[],
+    @inject(LINKED_CHARACTERS_USECASE_TOKEN)
+    private readonly linked: Pick<LinkedCharactersUseCase, "of"> | null = null,
   ) {}
 
   /** For a login that finds a new owner. Rejects when a step fails; it can run again. */
@@ -43,7 +49,8 @@ export class DeleteSavedDataUseCase {
   }
 
   /**
-   * False without an active session. Rejects when a step fails. The other sessions end first, so
+   * For every character logged in in this browser. False without an active session. Rejects when a
+   * step fails. The other sessions end first, so
    * that they cannot save again; the caller's own ends last, so that it can ask again.
    */
   async execute(
@@ -54,6 +61,11 @@ export class DeleteSavedDataUseCase {
     const session = await this.sessions.current(secret);
     if (session === null) return false;
     const { id: own, characterId } = session;
+    for (const added of (await this.linked?.of(session)) ?? []) {
+      // Without a login here, the character may have another owner by now.
+      if (added.session !== null)
+        await this.deleteOf(added.characterId, null, { onEnd, afterRemoved });
+    }
     await this.deleteOf(characterId, own, { onEnd, afterRemoved });
     await this.sessions.logOutById(own, onEnd, afterRemoved);
     return true;

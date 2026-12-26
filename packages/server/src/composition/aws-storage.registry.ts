@@ -4,6 +4,8 @@ import { CHARACTER_OWNER_REPOSITORY_TOKEN } from "../application/identity/charac
 import { DynamoCharacterOwnerRepository } from "../infrastructure/identity/dynamo-character-owner.repository";
 import { DynamoOwnedDataLifetime } from "../infrastructure/identity/dynamo-owned-data-lifetime.repository";
 import { REFRESH_TOKEN_PROTECTOR_TOKEN } from "../application/identity/refresh-token-protector.port";
+import { LINKED_SESSION_REPOSITORY_TOKEN } from "../application/identity/linked-session-repository.port";
+import { DynamoLinkedSessionRepository } from "../infrastructure/identity/session/dynamo-linked-session.repository";
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
 import { SETTINGS_REPOSITORY_TOKEN } from "../application/identity/settings-repository.port";
 import { TERMS_ACCEPTANCE_REPOSITORY_TOKEN } from "../application/identity/terms-acceptance-repository.port";
@@ -48,6 +50,7 @@ export function createAwsStorageRegistration(
   const protector = createKmsRefreshTokenProtector({ phase, keyArn: sessionKeyArn, client: kms });
   const dynamoConfig = { phase, tableName, client: dynamo };
   const sessions = new DynamoSessionRepository({ ...dynamoConfig, protector });
+  const linkedSessions = new DynamoLinkedSessionRepository(dynamoConfig);
   const settings = new DynamoSettingsRepository(dynamoConfig);
   const terms = new DynamoTermsAcceptanceRepository(dynamoConfig);
   const jumpBridges = new DynamoJumpBridgeSetRepository(dynamoConfig);
@@ -62,6 +65,7 @@ export function createAwsStorageRegistration(
       throw new Error("API Phase does not match the AWS storage Phase.");
     container.register(REFRESH_TOKEN_PROTECTOR_TOKEN, { useValue: protector });
     container.register(SESSION_REPOSITORY_TOKEN, { useValue: sessions });
+    container.register(LINKED_SESSION_REPOSITORY_TOKEN, { useValue: linkedSessions });
     container.register(SETTINGS_REPOSITORY_TOKEN, { useValue: settings });
     container.register(TERMS_ACCEPTANCE_REPOSITORY_TOKEN, { useValue: terms });
     container.register(OWNED_DATA_LIFETIME_TOKEN, { useValue: lifetime });
