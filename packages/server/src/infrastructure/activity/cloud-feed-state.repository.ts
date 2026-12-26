@@ -1,6 +1,5 @@
 import { gzipSync, gunzipSync } from "node:zlib";
 import { z } from "zod";
-import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { toSystemId } from "@yomawari/shared/domain/shared-kernel/system-id.value";
 import type {
@@ -35,7 +34,6 @@ const kill = z.object({
   attackers: z.array(participant),
   totalValue: z.number().nonnegative(),
 });
-const raw = z.object({ kill, publishedMs: count, sequence: count.optional() });
 const labels = z.record(z.string(), z.string());
 const named = z.object({
   killmail: kill
@@ -86,7 +84,8 @@ const checkpoint = z.strictObject({
   lastCursor: count.nullable(),
   latestWritten: count.nullable(),
   historyWritten: count.nullable(),
-  raw: z.array(raw),
+  /** Versions up to v0.1.0-snapshot.1201 kept every kill of 2 hours here a second time. */
+  raw: z.unknown().optional(),
   latest: z.array(latest),
   history: z.array(z.object({ systemId: id, entries: z.array(named).max(HISTORY_KILLS) })),
 });
@@ -119,7 +118,6 @@ export class CloudFeedStateRepository implements FeedState {
   private misses: number[] = [];
   private latestWritten: number | null = null;
   private historyWritten: number | null = null;
-  private readonly raw = new Map<number, FeedKill>();
   private readonly latest = new Map<number, Live>();
   private readonly history = new Map<number, NamedKillmail[]>();
 
@@ -137,7 +135,6 @@ export class CloudFeedStateRepository implements FeedState {
         lastCursor: this.lastCursor,
         latestWritten: this.latestWritten,
         historyWritten: this.historyWritten,
-        raw: [...this.raw.values()],
         latest: [...this.latest.values()],
         history: Array.from(this.history, ([systemId, entries]) => ({ systemId, entries })),
       }),
@@ -153,22 +150,12 @@ export class CloudFeedStateRepository implements FeedState {
       this.sequenceAsked ||
       this.misses.length ||
       this.latest.size ||
-      this.raw.size ||
       this.history.size
     )
       throw new Error("Feed checkpoint requires an empty state.");
     const data = checkpoint.parse(
       JSON.parse(gunzipSync(bytes, { maxOutputLength: MAX_BYTES }).toString("utf8")),
     );
-    const kills = data.raw.map(({ kill, sequence, publishedMs }) => ({
-      kill: createKillmail({
-        ...kill,
-        ...(sequence === undefined ? {} : { sequence }),
-        occurredAt: new Date(kill.occurredAt),
-      }),
-      publishedMs,
-      ...(sequence === undefined ? {} : { sequence }),
-    }));
     this.saved = data.position as FeedPosition | null;
     this.blockedUntil = data.blockedUntil;
     this.sequenceAsked = data.sequenceAsked;
@@ -176,7 +163,6 @@ export class CloudFeedStateRepository implements FeedState {
     this.lastCursor = data.lastCursor;
     this.latestWritten = data.latestWritten;
     this.historyWritten = data.historyWritten;
-    for (const file of kills) this.raw.set(file.kill.id, file);
     for (const row of data.latest) this.latest.set(row.killmail.id, row);
     for (const row of data.history) this.history.set(row.systemId, row.entries);
   }
@@ -203,30 +189,20 @@ export class CloudFeedStateRepository implements FeedState {
   missesSince(sinceMs: number) {
     return this.misses.filter((at) => at > sinceMs).sort((a, b) => a - b);
   }
-  private prune(cutoffMs: number) {
-    for (const [id, file] of this.raw) if (file.publishedMs < cutoffMs) this.raw.delete(id);
-  }
-  recentKills(cutoffMs: number) {
-    this.prune(cutoffMs);
-    return [...this.raw.values()].sort(
-      (a, b) => a.publishedMs - b.publishedMs || a.kill.id - b.kill.id,
-    );
+  /** Nothing in the cloud reads single kills back; the files are written from `latest`. */
+  recentKills(): readonly FeedKill[] {
+    return [];
   }
 
   commit(
     position: FeedPosition,
-    clear: boolean,
-    added: FeedKill | null,
-    cutoffMs: number,
+    _clear: boolean,
+    _added: FeedKill | null,
+    _cutoffMs: number,
     files?: FeedFileWrite,
   ) {
     const publication =
       position.files && files ? this.writeFiles(files, position.files.lastSequence) : undefined;
-    if (clear) this.raw.clear();
-    if (added) {
-      this.raw.set(added.kill.id, added);
-      this.prune(cutoffMs);
-    }
     this.saved = position;
     return publication;
   }
