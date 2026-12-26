@@ -5,8 +5,6 @@ import {
   InvalidSessionError,
   startSession,
   type Session,
-  type SessionId,
-  type SessionMetadata,
 } from "@yomawari/shared/domain/identity/session.entity";
 import type { ConfirmCharacterOwnerUseCase } from "./confirm-character-owner.usecase";
 import type { SessionEndHooks } from "./delete-saved-data.usecase";
@@ -37,18 +35,6 @@ export interface FinishLoginInput {
   readonly oldSecret: string | null;
   /** For the sessions of a previous owner of the character. */
   readonly sessionEndHooks?: SessionEndHooks;
-  readonly beforeReplacing?: (id: SessionId) => Promise<void>;
-  /** True only if the local account store already saved the replacement session. */
-  readonly saveBoundSession?: (
-    session: Session,
-    ownerHash: string | undefined,
-    previousId: SessionId | null,
-  ) => Promise<boolean>;
-  /** Local roster only. A failed binding must not replace the browser's previous session. */
-  readonly bindVerifiedSession?: (
-    session: SessionMetadata,
-    ownerHash: string | undefined,
-  ) => Promise<void>;
 }
 
 /** Fixed diagnostic reason codes for a failed login callback (never raw error messages). */
@@ -59,8 +45,7 @@ export type FinishLoginFailureReason =
   | "invalid_grant"
   | "code_exchange_failed"
   | "invalid_session"
-  | "owner_check_failed"
-  | "account_binding_failed";
+  | "owner_check_failed";
 
 export type FinishLoginResult =
   | { readonly kind: "loggedIn"; readonly secret: string; readonly session: Session }
@@ -113,26 +98,12 @@ export class LoginUseCase {
       // A previous owner's data may still be there: no session until it is gone.
       return failed("owner_check_failed");
     }
-    const oldId = oldSecret === null ? null : this.secrets.idOf(oldSecret);
-    if (await input.saveBoundSession?.(session, login.characterOwnerHash, oldId)) {
-      if (oldId !== null) this.esiTokens?.evict(oldId);
-      return { kind: "loggedIn", secret, session };
-    }
-    if (input.bindVerifiedSession) {
-      await this.sessions.put(session);
-      try {
-        await input.bindVerifiedSession(session, login.characterOwnerHash);
-      } catch {
-        await this.sessions.delete(session.id);
-        return failed("account_binding_failed");
-      }
-    }
-    if (oldId !== null) {
-      await input.beforeReplacing?.(oldId);
+    if (oldSecret !== null) {
+      const oldId = this.secrets.idOf(oldSecret);
       this.esiTokens?.evict(oldId);
       await this.sessions.delete(oldId);
     }
-    if (!input.bindVerifiedSession) await this.sessions.put(session);
+    await this.sessions.put(session);
     try {
       // Each session ends after 30 days, so whoever uses the app logs in at least that often.
       await this.ownedData?.extend(ownerIdForCharacter(session.characterId));
@@ -148,8 +119,8 @@ type VerifiedLogin =
   | { readonly kind: "verified"; readonly login: SsoLogin }
   | Extract<FinishLoginResult, { kind: "failed" }>;
 
-/** Validate the same callback and exchange in either persistence model, before handling credentials. */
-export async function redeemVerifiedLogin(
+/** Checks the callback against the login cookie, then exchanges the code. */
+async function redeemVerifiedLogin(
   sso: Pick<EveSso, "exchangeCode">,
   input: Pick<FinishLoginInput, "code" | "state" | "pending">,
 ): Promise<VerifiedLogin> {

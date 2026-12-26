@@ -8,8 +8,6 @@ import {
   AUTH_LOGIN_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
-  AUTH_ROSTER_PATH,
-  AUTH_ROSTER_SETUP_QUERY,
 } from "@yomawari/shared/auth";
 import {
   GAME_INFORMATION_PATH,
@@ -23,7 +21,6 @@ import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import { SAVED_DATA_PATH, TERMS_ACCEPTANCE_PATH } from "@yomawari/shared/terms";
 import { HealthController } from "../presentation/health/health.controller";
 import type { AuthController } from "../presentation/identity/auth.controller";
-import type { LocalAccountRoster } from "../presentation/identity/local-account-roster.controller";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import { createApiRoutes, statusOf, type ApiControllers, type ApiRoute } from "./api.routes";
 import { createHttpHandler, NoOriginRequirement } from "./http.handler";
@@ -728,76 +725,6 @@ describe("createApiRoutes", () => {
     const keys = routes.map((r) => `${r.method} ${r.path}`);
 
     expect(new Set(keys).size).toBe(keys.length);
-  });
-
-  it("compares route and auth matrix across ordinary, opt-in roster, and ordinary local account modes", async () => {
-    const rosterStub: LocalAccountRoster = {
-      redirectAfterAdd: () => "http://web.test/",
-      hasBinding: () => Promise.resolve(false),
-      bindVerifiedSession: () => Promise.resolve(),
-      revoke: () => Promise.resolve(),
-      start: () => Promise.resolve({ kind: "sessionEnded" }),
-      finish: () => Promise.resolve("sessionEnded"),
-      roster: () => Promise.resolve(null),
-    };
-    const ordinaryLocalRoster: LocalAccountRoster = {
-      ...rosterStub,
-      saveBoundSession: () => Promise.resolve(true),
-    };
-    const keyOf = (route: ApiRoute) => `${route.method} ${route.path}`;
-    const baseKeys = routes.map(keyOf);
-
-    const withRoster = createApiRoutes(controllers, {
-      secureCookies: false,
-      localRoster: rosterStub,
-    });
-    const withOrdinaryLocal = createApiRoutes(controllers, {
-      secureCookies: false,
-      localRoster: ordinaryLocalRoster,
-      localAccountSettings: true,
-    });
-
-    for (const [label, table] of [
-      ["default", routes],
-      ["opt-in roster", withRoster],
-      ["ordinary local", withOrdinaryLocal],
-    ] as const) {
-      const keys = table.map(keyOf);
-      expect(new Set(keys).size, label).toBe(keys.length);
-    }
-
-    const rosterAdditions = withRoster.map(keyOf).filter((key) => !baseKeys.includes(key));
-    expect(rosterAdditions.sort()).toEqual([`GET ${AUTH_ROSTER_PATH}`, `POST ${AUTH_ROSTER_PATH}`]);
-    // A member of the local account cannot delete only its own data yet.
-    expect(baseKeys.filter((key) => !withRoster.map(keyOf).includes(key))).toEqual([
-      `DELETE ${SAVED_DATA_PATH}`,
-    ]);
-    expect(withOrdinaryLocal.map(keyOf).sort()).toEqual(withRoster.map(keyOf).sort());
-
-    expect(find("PUT", SETTINGS_PATH, routes).requiresWebOrigin).toBeUndefined();
-    expect(find("PUT", SETTINGS_PATH, routes).responses).not.toContain(503);
-    expect(find("PUT", SETTINGS_PATH, withRoster).requiresWebOrigin).toBeUndefined();
-    expect(find("PUT", SETTINGS_PATH, withOrdinaryLocal).requiresWebOrigin).toBe(true);
-    expect(find("PUT", SETTINGS_PATH, withOrdinaryLocal).responses).toContain(503);
-
-    expect(find("GET", AUTH_ROSTER_PATH, withRoster).access).toBe("session");
-    expect(find("POST", AUTH_ROSTER_PATH, withRoster).access).toBe("session");
-    expect(find("POST", AUTH_ROSTER_PATH, withRoster).requiresWebOrigin).toBe(true);
-
-    // setup=1 is refused unless saveBoundSession is provided.
-    const setupRefused = await find("POST", AUTH_ROSTER_PATH, withRoster).handle({
-      query: { [AUTH_ROSTER_SETUP_QUERY.name]: AUTH_ROSTER_SETUP_QUERY.value },
-      cookies: { yomawari_session: "s1" },
-    });
-    expect(setupRefused.status).toBe(403);
-    expect(
-      (
-        await find("POST", AUTH_ROSTER_PATH, withOrdinaryLocal).handle({
-          query: { [AUTH_ROSTER_SETUP_QUERY.name]: AUTH_ROSTER_SETUP_QUERY.value },
-          cookies: { yomawari_session: "s1" },
-        })
-      ).status,
-    ).toBe(401);
   });
 
   it("gives the accepted terms version with a session only", async () => {

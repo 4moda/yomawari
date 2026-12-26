@@ -4,7 +4,7 @@ import {
   INTEL_HULL_WINDOW_MS,
   type IntelHullTarget,
 } from "../application/intel-hull-evidence.usecase";
-import type { latestSchema } from "./latest-snapshot.client";
+import type { latestSchema } from "./recent-kills.client";
 
 const MAX_COVERAGE_AGE_MS = 2 * 60_000;
 

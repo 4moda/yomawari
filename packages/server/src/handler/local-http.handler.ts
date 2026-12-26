@@ -12,7 +12,7 @@ import type { ActivityController } from "../presentation/activity/activity.contr
 import type { KillmailFilesController } from "../presentation/activity/killmail-files.controller";
 import type { SovereigntyController } from "../presentation/diplomacy/sovereignty.controller";
 import type { AuthController } from "../presentation/identity/auth.controller";
-import { createKillmailFileRoutes, createLatestKillmailFileRoute } from "./killmail-files.routes";
+import { createKillmailFileRoutes } from "./killmail-files.routes";
 
 /** Creates the Node HTTP server before any listeners are exposed. */
 export function createNodeHttpServer(app: Hono, hostname: string, expectedHost?: string) {
@@ -57,25 +57,13 @@ export function mountStaticData(
   }
 }
 
-/** The isolated account core can serve only the latest snapshot, not historical files. */
-export function mountLatestKillmailFile(
-  app: Hono,
-  files: Pick<KillmailFilesController, "latestKillmails">,
-  auth: Pick<AuthController, "authenticate">,
-  secureCookies: boolean,
-): void {
-  mountKillmailFile(app, createLatestKillmailFileRoute(files), auth, secureCookies, true);
-}
-
 function mountKillmailFile(
   app: Hono,
   route: ReturnType<typeof createKillmailFileRoutes>[number],
   auth: Pick<AuthController, "authenticate">,
   secureCookies: boolean,
-  noStoreOnFailure = false,
 ): void {
   app.get(route.path, async (c) => {
-    if (noStoreOnFailure) c.header("Cache-Control", "no-store");
     const name = `${secureCookies ? "__Host-" : ""}yomawari_session`;
     const session = await auth.authenticate({ login: undefined, session: getCookie(c, name) });
     if (session.characterId === null) {

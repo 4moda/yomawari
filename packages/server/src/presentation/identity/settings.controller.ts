@@ -75,7 +75,7 @@ export class SettingsController {
   }
 }
 
-export function parseSettingsUpdateBody(body: unknown): SaveSettingsInput | ApiErrorResponse {
+function parseSettingsUpdateBody(body: unknown): SaveSettingsInput | ApiErrorResponse {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return apiError("badRequest", "Request body must be a JSON object");
   }
@@ -109,7 +109,7 @@ export function parseSettingsUpdateBody(body: unknown): SaveSettingsInput | ApiE
   return { intelChannels, watchRange, locale, reportMinutes, alertJumps, alertSound, theme };
 }
 
-export function settingsDto(settings: Settings): SettingsDto {
+function settingsDto(settings: Settings): SettingsDto {
   return {
     intelChannels: [...settings.intelChannels],
     watchRange: settings.watchRange,

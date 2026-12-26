@@ -74,10 +74,6 @@ export function createHttpHandler(routes: readonly ApiRoute[], options: HttpHand
   for (const route of routes) {
     if (route.compress) app.use(route.path, compress({ encoding: "gzip" }));
     app.on(route.method, route.path, async (c) => {
-      if (route.requiresWebOrigin && c.req.header("origin") !== options.webOrigin) {
-        c.header("Cache-Control", "no-store");
-        return c.json(apiError("forbidden", "Same-origin request required"), 403);
-      }
       const request: ApiRequest = {
         // Hono cannot infer named params from a runtime route table; keep its decoded values.
         params: Object.fromEntries(

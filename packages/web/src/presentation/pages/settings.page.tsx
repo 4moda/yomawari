@@ -449,10 +449,6 @@ export function SettingsPage({ open, onClose, onDeleted }: SettingsPageProps) {
   const { t } = useTranslation();
   const { state } = useAuth();
   const session = activeSession(state);
-  // The server does not delete a member of the opt-in local account of several characters.
-  const localAccount =
-    state.status === "ok" &&
-    (state.value.rosterAvailable === true || state.value.accountSetupAvailable === true);
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const clickBeside = useClickBeside((element) => {
@@ -495,7 +491,7 @@ export function SettingsPage({ open, onClose, onDeleted }: SettingsPageProps) {
           <SettingsContent
             key={session === null ? "signed-out" : sessionKey(session)}
             loginAvailable={state.status === "ok" && state.value.loginAvailable}
-            onDeleted={localAccount ? undefined : onDeleted}
+            onDeleted={onDeleted}
           />
         </>
       )}

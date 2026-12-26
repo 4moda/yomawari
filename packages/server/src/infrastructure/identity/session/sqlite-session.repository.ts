@@ -136,20 +136,6 @@ export class SqliteSessionRepository implements SessionRepository {
     return { kind: "updated", version: expectedVersion + 1 };
   }
 
-  /** Called inside the local account transaction on the same SQLite connection. */
-  retireForAccountSetup(expected: SessionMetadata): boolean {
-    const row = this.readRow(expected.id);
-    if (row?.shape !== SESSION_SHAPE) return false;
-    const current = metadata(expected.id, parseStoredBody(row.body));
-    if (
-      current.characterId !== expected.characterId ||
-      current.createdAt.getTime() !== expected.createdAt.getTime() ||
-      current.expiresAt.getTime() <= this.now().getTime()
-    )
-      return false;
-    return this.db.prepare("DELETE FROM sessions WHERE id = ?").run(expected.id).changes === 1;
-  }
-
   delete(id: SessionId): Promise<void> {
     return promised(() => {
       this.db.prepare("DELETE FROM sessions WHERE id = ?").run(id);

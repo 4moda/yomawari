@@ -7,7 +7,6 @@ import { defineConfig, devices } from "@playwright/test";
 // always started fresh: the tests work while dev servers run, and never use one by mistake.
 const API_PORT = Number(process.env["YOMAWARI_E2E_API_PORT"] ?? 3100);
 const WEB_PORT = Number(process.env["YOMAWARI_E2E_WEB_PORT"] ?? 4173);
-const SWITCH_FIXTURE = process.env["YOMAWARI_E2E_ACCOUNT_SWITCH"] === "1";
 const cloud = process.env["YOMAWARI_E2E_CLOUD"] === "1";
 const WEB_URL = `http://localhost:${String(WEB_PORT)}`;
 // Run from the root with `yarn e2e`; refresh screenshots with `yarn e2e:update`.
@@ -37,7 +36,7 @@ export default defineConfig({
   webServer: [
     {
       command: "yarn workspace @yomawari/server exec tsx test/main.ts",
-      url: `http://localhost:${String(API_PORT)}${SWITCH_FIXTURE ? "/api/v1/sessions/current" : "/api/health"}`,
+      url: `http://localhost:${String(API_PORT)}/api/health`,
       reuseExistingServer: false,
       env: {
         PORT: String(API_PORT),

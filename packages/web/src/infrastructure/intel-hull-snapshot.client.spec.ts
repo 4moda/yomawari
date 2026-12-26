@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IntelHullTarget } from "../application/intel-hull-evidence.usecase";
 import { intelHullFromSnapshot } from "./intel-hull-snapshot.client";
-import { latestSchema } from "./latest-snapshot.client";
+import { latestSchema } from "./recent-kills.client";
 
 const now = Date.parse("2026-12-18T12:00:00Z");
 const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();

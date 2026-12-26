@@ -10,7 +10,6 @@ import { createIntelSession } from "./infrastructure/intel-session.client";
 import { JumpBridgesApiClient } from "./infrastructure/jump-bridges-api.client";
 import { LocalStandingClient } from "./infrastructure/local-standing.client";
 import { LocalIntelClient } from "./infrastructure/local-intel.client";
-import { loadLatestSnapshot } from "./infrastructure/latest-snapshot.client";
 import { LocationApiClient } from "./infrastructure/location-api.client";
 import { SettingsApiClient } from "./infrastructure/settings-api.client";
 import { UniverseFileClient } from "./infrastructure/universe-file.client";
@@ -68,10 +67,7 @@ createRoot(root, { onUncaughtError: crashed }).render(
                               sound={new WebAudioAlertSound()}
                             >
                               <GameClientApiProvider api={new GameClientApiClient()}>
-                                <SitePage
-                                  setIntelOwner={intelSession.setSession}
-                                  latestSnapshotSource={loadLatestSnapshot}
-                                />
+                                <SitePage setIntelOwner={intelSession.setSession} />
                               </GameClientApiProvider>
                             </AlertsProvider>
                           </IntelApiProvider>

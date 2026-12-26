@@ -42,15 +42,6 @@ console.log(
 );
 
 const auth = loadAuthSettings(process.env);
-const ordinaryLocalAccount = process.env["YOMAWARI_LOCAL_ACCOUNT_REGISTRATION"] === "1";
-if (
-  ordinaryLocalAccount &&
-  (!["127.0.0.1", "::1"].includes(hostname) ||
-    !["localhost", "127.0.0.1", "[::1]"].includes(new URL(auth.webUrl).hostname) ||
-    auth.sso === null)
-) {
-  throw new Error("Local multi-character setup needs loopback hosting and configured EVE SSO.");
-}
 const db = openSqliteDatabase(dbPath);
 console.log(`Database: ${dbPath}`);
 console.log(
@@ -78,10 +69,7 @@ const { state: feedState, feed } = openLocalFeed(
     ? null
     : process.env["YOMAWARI_KILL_FEED_DB_PATH"] || R2Z2_STATE_PATH,
 );
-const local = createLocalApp(container, {
-  ...options,
-  ...(ordinaryLocalAccount ? { ordinaryLocalAccount: true } : {}),
-});
+const local = createLocalApp(container, options);
 let stopping = false;
 let feedTimer: ReturnType<typeof setTimeout> | undefined;
 let runningFeed: Promise<void> | undefined;

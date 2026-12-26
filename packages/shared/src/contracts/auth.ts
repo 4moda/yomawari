@@ -41,66 +41,8 @@ export interface AuthMeResponse {
   readonly session: AuthSession | null;
   /**
    * The terms version the character accepted last, null for none. Left out without a session, and
-   * by a server that cannot record it (an older one, the account previews): then nobody is asked.
+   * by a server that cannot record it (an older one): then nobody is asked.
    */
   readonly acceptedTermsVersion?: string | null;
-  /** The local server can list and add registered characters for this session. */
-  readonly rosterAvailable?: true;
-  /** The existing single-character session can explicitly enroll through fresh SSO. */
-  readonly accountSetupAvailable?: true;
-  /** Only set for a local fixture with working character selection. */
-  readonly selectionGeneration?: number;
-  /** Independent capabilities of the explicit local Settings preview fixtures. */
-  readonly sharedSettingsAvailable?: true;
-  readonly characterAnsiblexAvailable?: true;
-  readonly autoAnsiblexAvailable?: true;
-  /** Only the explicit local fixture uses the standard static universe map without the Feed. */
-  readonly staticUniverseMapAvailable?: true;
-  /** Only the explicit local static-map preview can read the unclassified latest snapshot. */
-  readonly latestSnapshotAvailable?: true;
-  /** Explicit local static-map fixture with same-account online locations. */
-  readonly onlineRosterLocationsAvailable?: true;
-  readonly browserIntelAvailable?: true;
   readonly eventStream?: EventStream | null;
-}
-
-/** Explicitly enabled local account roster; no tokens or internal account/session identifiers. */
-export const AUTH_ROSTER_PATH = "/api/v1/sessions/current/characters";
-export const AUTH_ROSTER_SETUP_QUERY = { name: "setup", value: "1" } as const;
-/** Local fixture only. The regular server does not mount this action. */
-export const AUTH_SELECT_CHARACTER_PATH = "/api/v1/sessions/current/active-character";
-export interface AuthSelectCharacterRequest {
-  readonly characterId: number;
-  readonly generation: number;
-}
-
-export interface AuthRosterResponse {
-  readonly activeCharacterId: number;
-  readonly characters: readonly {
-    readonly characterId: number;
-    readonly characterName: string | null;
-  }[];
-}
-/** Local fixture only; does not take a selected or target character ID. */
-export const AUTH_ONLINE_ROSTER_LOCATIONS_PATH = "/api/v1/sessions/current/online-locations";
-
-export interface CharacterAnsiblexEvidence {
-  readonly lastVerifiedSyncAtMs: number;
-  readonly bridges: readonly { readonly from: number; readonly to: number }[];
-}
-
-export interface AuthOnlineRosterLocationsResponse {
-  /** UTC start of this online/location observation, not a cached marker timestamp. */
-  readonly observedAt: string;
-  readonly markers: readonly {
-    readonly characterId: number;
-    readonly characterName: string | null;
-    readonly systemId: number;
-    /** Absent if not enabled or no successful verified search is known. */
-    readonly ansiblex?: CharacterAnsiblexEvidence;
-  }[];
-}
-
-export interface AuthAddCharacterStartResponse {
-  readonly redirect: string;
 }

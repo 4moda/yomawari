@@ -17,8 +17,6 @@ import type { Container } from "./di/container";
 import { mountKillmailFiles, mountStaticData } from "./handler/local-http.handler";
 import { createRealtimeHandler } from "./handler/realtime.handler";
 import { ConnectionTickets } from "./infrastructure/identity/connection-tickets.client";
-import { createLocalAccountRoster } from "./composition/local-account-roster.registry";
-import { createOrdinaryLocalAccount } from "./composition/ordinary-local-account.registry";
 import { ACTIVITY_CONTROLLER_TOKEN } from "./presentation/activity/activity.controller";
 import { SOVEREIGNTY_CONTROLLER_TOKEN } from "./presentation/diplomacy/sovereignty.controller";
 import { AUTH_CONTROLLER_TOKEN } from "./presentation/identity/auth.controller";
@@ -26,10 +24,7 @@ import { AUTH_CONTROLLER_TOKEN } from "./presentation/identity/auth.controller";
 /** Wires the local HTTP and WebSocket transports to the same sessions and feed. */
 export function createLocalApp(
   container: Container,
-  options: Pick<AppAuth, "webUrl" | "secureCookies"> & {
-    readonly experimentalAccountRoster?: true;
-    readonly ordinaryLocalAccount?: true;
-  },
+  options: Pick<AppAuth, "webUrl" | "secureCookies">,
 ) {
   const secrets = container.resolve(SESSION_SECRETS_TOKEN);
   const sessions = container.resolve(SESSION_USECASE_TOKEN);
@@ -39,7 +34,7 @@ export function createLocalApp(
     new ConnectionTickets(),
     {
       sessionKey: (secret) => secrets.idOf(secret),
-      current: (id) => ordinary?.currentById(id) ?? sessions.currentById(toSessionId(id)),
+      current: (id) => sessions.currentById(toSessionId(id)),
     },
   );
   const events = container.resolve(KILLMAIL_EVENTS_TOKEN);
@@ -66,28 +61,15 @@ export function createLocalApp(
       replay,
     );
   };
-  const ordinary: ReturnType<typeof createOrdinaryLocalAccount> | undefined =
-    options.ordinaryLocalAccount
-      ? createOrdinaryLocalAccount(container, options.webUrl, (id) => {
-          realtime.invalidate(id);
-        })
-      : undefined;
-  const roster =
-    ordinary?.roster ??
-    (options.experimentalAccountRoster
-      ? createLocalAccountRoster(container, options.webUrl)
-      : undefined);
   const app = createApiApp(
     container,
     { ...options, originRequirement: new NoOriginRequirement() },
     realtime,
-    roster,
-    ordinary,
   );
   mountKillmailFiles(
     app,
     container.resolve(KILLMAIL_FILES_TOKEN),
-    ordinary?.auth ?? container.resolve(AUTH_CONTROLLER_TOKEN),
+    container.resolve(AUTH_CONTROLLER_TOKEN),
     options.secureCookies,
   );
   registerLocalStaticData(container);
