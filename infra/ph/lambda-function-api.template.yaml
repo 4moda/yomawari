@@ -74,10 +74,6 @@ Mappings:
       dev: "30"
       prd: "50"
 
-Conditions:
-  IsDev:
-    Fn::Equals: [{ Ref: Phase }, "dev"]
-
 Resources:
   # Created here because the function's role cannot create log groups. If the group already
   # exists outside a stack, import it; do not delete it.
@@ -145,8 +141,7 @@ Resources:
           Ref: ArtifactsBucketName
         S3Key:
           Ref: ApiPackageS3Key
-      MemorySize:
-        Fn::If: [IsDev, 256, 512]
+      MemorySize: 256
       # Must stay below the 29-second limit of API Gateway.
       Timeout: 25
       ReservedConcurrentExecutions:
