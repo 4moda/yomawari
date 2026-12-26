@@ -114,6 +114,11 @@ const invoke = createApiLambdaHandler(
             assert.deepEqual(input.Key.pk, { S: "TERMS#character:90000001" });
             return Promise.resolve({});
           }
+          // No characters were added to the session.
+          if (input.Key.sk.S === "LINKED") {
+            assert.deepEqual(input.Key.pk, { S: `SESSION#${sessionId}` });
+            return Promise.resolve({});
+          }
           assert.deepEqual(input.Key, { pk: { S: `SESSION#${sessionId}` }, sk: { S: "SESSION" } });
           return Promise.resolve({
             Item: {
@@ -195,7 +200,7 @@ const session = await invoke(
 assert.equal(session.statusCode, 200);
 assert.equal(JSON.parse(session.body).session?.characterName, "Synthetic Pilot");
 assert.equal(JSON.parse(session.body).acceptedTermsVersion, null);
-assert.equal(reads, 2);
+assert.equal(reads, 3);
 assert.equal(lookups, 2);
 assert.equal(s3Reads, 0, "The star map must not be read before it is needed.");
 // Without S3, the star map comes from the package.
