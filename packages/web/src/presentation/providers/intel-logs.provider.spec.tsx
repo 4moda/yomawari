@@ -64,7 +64,7 @@ beforeEach(() => {
   countProblem.mockClear();
 });
 
-function setUp(folders: LogFolders, characterId: number | null = 91000001, rosterPreview = false) {
+function setUp(folders: LogFolders, characterId: number | null = 91000001) {
   const ticks = new Set<() => void>();
   const timer = {
     start: (tick: () => void) => {
@@ -78,13 +78,6 @@ function setUp(folders: LogFolders, characterId: number | null = 91000001, roste
         kind: "ok",
         value: {
           loginAvailable: true,
-          ...(rosterPreview
-            ? {
-                rosterAvailable: true as const,
-                selectionGeneration: 0,
-                browserIntelAvailable: true as const,
-              }
-            : {}),
           session:
             id === null
               ? null
@@ -131,18 +124,6 @@ const remembering = (folder: LogFolder | null): LogFolders => ({
 });
 
 describe("IntelLogsProvider", () => {
-  it("exposes the granted folder without starting a legacy reader in the roster preview", async () => {
-    const folder = fakeFolder(true);
-    const { result, ticks } = setUp(remembering(folder), 91000001, true);
-    await act(async () => {});
-    expect(result.current.folder).toBe(folder);
-    expect(result.current.needsPermission).toBe(false);
-    expect(result.current.report).toBeNull();
-    expect(folder.fileNames).not.toHaveBeenCalled();
-    expect(folder.open).not.toHaveBeenCalled();
-    expect(ticks.size).toBe(0);
-  });
-
   it("resumes a readable folder at once, at each tick, and stops at log out", async () => {
     const folder = fakeFolder(true);
     folder.fileNames.mockResolvedValue([recentFile()]);

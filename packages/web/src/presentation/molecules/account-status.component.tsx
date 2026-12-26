@@ -2,22 +2,18 @@ import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
 import { LogOut, Settings } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { AuthApi } from "../../application/auth-api.port";
 import { LinkButton } from "../atoms/button.component";
 import { IconLink } from "../atoms/icon-button.component";
 import { ItemButton } from "../atoms/item-button.component";
 import { WarningBadge } from "../atoms/warning-badge.component";
-import { sessionKey, type AuthState } from "../hooks/use-auth.hook";
+import type { AuthState } from "../hooks/use-auth.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
 import { AccountMenu, CharacterEntry } from "./account-menu.component";
 import menu from "./account-menu.module.scss";
-import { AccountRoster, type SwitchPilot } from "./account-roster.component";
 import styles from "./account-status.module.scss";
 
 interface AccountStatusProps {
   state: AuthState;
-  rosterApi?: AuthApi;
-  switchPilot?: SwitchPilot;
   /** While true, the log out button is disabled. */
   loggingOut: boolean;
   /** Resolves to whether the session ended. */
@@ -34,13 +30,11 @@ interface AccountStatusProps {
 
 /**
  * The right end of the header: the login link, or the settings and the menu under the character's
- * portrait, which lists one character or, with a roster, the account's.
+ * portrait.
  * Keep the height when empty and return focus to login on success or to Log out on failure.
  */
 export function AccountStatus({
   state,
-  rosterApi,
-  switchPilot,
   loggingOut,
   onLogOut,
   loginWarning = null,
@@ -50,12 +44,6 @@ export function AccountStatus({
 }: AccountStatusProps) {
   const { t } = useTranslation();
   const me = state.status === "ok" ? state.value : null;
-  const roster =
-    (me?.rosterAvailable || me?.accountSetupAvailable) &&
-    rosterApi?.roster &&
-    rosterApi.startAddCharacter
-      ? rosterApi
-      : null;
   const link = useRef<HTMLAnchorElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLElement>(null);
@@ -90,44 +78,29 @@ export function AccountStatus({
       {me?.session != null ? (
         <>
           {children}
-          {!switchPilot && (
-            <div className={styles.settings}>
-              <IconLink href={PAGE_HASH.settings} label={settingsLabel} title={settingsLabel}>
-                <Settings size={20} aria-hidden="true" />
-                {settingsWarning !== null && <WarningBadge />}
-              </IconLink>
-              {settingsBubble}
-            </div>
-          )}
-          {roster !== null ? (
-            <AccountRoster
-              key={sessionKey(me.session)}
-              session={me.session}
-              api={roster}
-              warning={loginWarning}
-              accountSetup={me.accountSetupAvailable === true}
-              {...(switchPilot ? { switchPilot } : {})}
-            >
-              {logOut}
-            </AccountRoster>
-          ) : (
-            <AccountMenu
-              session={me.session}
-              open={open}
-              onOpenChange={setOpen}
-              trigger={trigger}
-              warning={loginWarning}
-              characters={
-                <CharacterEntry
-                  characterId={me.session.characterId}
-                  name={me.session.characterName}
-                  loginWarning={loginWarning}
-                />
-              }
-            >
-              <div className={menu.actions}>{logOut}</div>
-            </AccountMenu>
-          )}
+          <div className={styles.settings}>
+            <IconLink href={PAGE_HASH.settings} label={settingsLabel} title={settingsLabel}>
+              <Settings size={20} aria-hidden="true" />
+              {settingsWarning !== null && <WarningBadge />}
+            </IconLink>
+            {settingsBubble}
+          </div>
+          <AccountMenu
+            session={me.session}
+            open={open}
+            onOpenChange={setOpen}
+            trigger={trigger}
+            warning={loginWarning}
+            characters={
+              <CharacterEntry
+                characterId={me.session.characterId}
+                name={me.session.characterName}
+                loginWarning={loginWarning}
+              />
+            }
+          >
+            <div className={menu.actions}>{logOut}</div>
+          </AccountMenu>
         </>
       ) : (
         me?.loginAvailable === true && (

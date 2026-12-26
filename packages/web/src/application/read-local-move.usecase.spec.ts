@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LogFile, LogFolder } from "./log-folder.port";
-import { readLocalMove, readRosterLocalPositions } from "./read-local-move.usecase";
+import { readLocalMove } from "./read-local-move.usecase";
 
 const name = "Local_20261214_010000_42.txt";
 const header = "Channel ID: local\r\nChannel Name: Local\r\n";
@@ -200,107 +200,5 @@ describe("readLocalMove", () => {
       header + move + "[ 2026.12.14 01:02:04 ] Steve Example > hello\r\n".repeat(2000),
     );
     expect((await readLocalMove(f.folder, 42, systems, () => true)).status).toBe("unrecognized");
-  });
-});
-
-describe("readRosterLocalPositions", () => {
-  const now = Date.parse("2026-12-14T01:05:03Z");
-  const verified = [{ characterId: 42, characterName: "Alice" }];
-  const universe = [{ id: 3, name: "Jita" }];
-  const local = (listener: string, rows = move) =>
-    textFile(header + " Listener: " + listener + "\r\n\r\n" + rows);
-
-  it("lists once and reads only checked online members' newest Local files", async () => {
-    const f = fixture();
-    const other = "Local_20261214_010000_43.txt";
-    const offline = "Local_20261214_010000_44.txt";
-    f.files[name] = local("Alice");
-    f.files[other] = local("Bob");
-    f.files[offline] = local("Offline");
-    const fileNames = vi.fn(() => f.folder.fileNames());
-    expect(
-      await readRosterLocalPositions(
-        { ...f.folder, fileNames },
-        [...verified, { characterId: 43, characterName: "Bob" }],
-        universe,
-        () => true,
-        () => now,
-      ),
-    ).toEqual([
-      { characterId: 42, systemId: 3, expiresAt: now + 120_000 },
-      { characterId: 43, systemId: 3, expiresAt: now + 120_000 },
-    ]);
-    expect(fileNames).toHaveBeenCalledOnce();
-    expect(f.open.mock.calls).toEqual([[name], [other]]);
-  });
-
-  it("rejects missing or mismatched listener, old or future positions, and ambiguous systems", async () => {
-    const f = fixture();
-    const scan = (time = now, systems = universe) =>
-      readRosterLocalPositions(
-        f.folder,
-        verified,
-        systems,
-        () => true,
-        () => time,
-      );
-    for (const file of [
-      textFile(header + move),
-      local("Bob"),
-      local("alice"),
-      local("Alice\r\n Listener: Alice"),
-      local("Alice", move.replace("01:02:03", "00:59:59")),
-      local("Alice", move.replace("01:02:03", "01:05:04")),
-      local("Alice", move.replace("Jita", "Jitaa")),
-    ]) {
-      f.files[name] = file;
-      expect(await scan()).toEqual([]);
-    }
-    f.files[name] = local("Alice");
-    expect(await scan(now + 120_000)).toEqual([]);
-    expect(await scan(now, [...universe, { id: 4, name: "Jita" }])).toEqual([]);
-  });
-
-  it("does not open the tail of the wrong listener or retain revoked/cancelled positions", async () => {
-    const f = fixture();
-    const wrongFile = local("Bob", move.repeat(2000));
-    f.files[name] = wrongFile;
-    const readRange = vi.spyOn(wrongFile, "readRange");
-    expect(
-      await readRosterLocalPositions(
-        f.folder,
-        verified,
-        universe,
-        () => true,
-        () => now,
-      ),
-    ).toEqual([]);
-    expect(readRange.mock.calls).toEqual([[{ start: 0, maxBytes: 4096 }]]);
-    f.files[name] = local("Alice");
-    let active = true;
-    const open = async (filename: string) => {
-      const value = await f.open(filename);
-      active = false;
-      return value;
-    };
-    expect(
-      await readRosterLocalPositions(
-        { ...f.folder, open },
-        verified,
-        universe,
-        () => active,
-        () => now,
-      ),
-    ).toEqual([]);
-    f.revoke();
-    expect(
-      await readRosterLocalPositions(
-        f.folder,
-        verified,
-        universe,
-        () => true,
-        () => now,
-      ),
-    ).toEqual([]);
   });
 });

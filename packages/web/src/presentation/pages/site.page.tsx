@@ -2,18 +2,15 @@ import type { AuthSession } from "@yomawari/shared/auth";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { streamSessionKey } from "../../application/activity-api.port";
-import type { LatestSnapshotSource } from "../../application/latest-snapshot.port";
 import { activeSession, loginSession, sessionKey } from "../hooks/use-auth.hook";
 import { useAnalytics } from "../providers/analytics.provider";
 import { useAuth } from "../providers/auth-api.provider";
-import { useAutoAnsiblex } from "../hooks/use-auto-ansiblex.hook";
 import { useCountLogin } from "../hooks/use-count-login.hook";
 import { useCurrentSettings } from "../hooks/use-current-settings.hook";
 import { useLoginFailed } from "../hooks/use-login-failed.hook";
 import { useTheme } from "../hooks/use-theme.hook";
 import { PAGE_HASH, useLocationHash } from "../hooks/use-location-hash.hook";
 import { AboutPage } from "./about.page";
-import { AccountSwitchPilotPage } from "./account-switch-pilot.page";
 import { AppPage, type AppPageName } from "./app.page";
 import { LoginPage } from "./login.page";
 import { SettingsPage } from "./settings.page";
@@ -35,10 +32,8 @@ const isAppPage = (view: View): view is AppPageName => view === "intel";
  */
 export function SitePage({
   setIntelOwner,
-  latestSnapshotSource,
 }: {
   readonly setIntelOwner?: (session: AuthSession | null) => void;
-  readonly latestSnapshotSource?: LatestSnapshotSource;
 }) {
   const { t } = useTranslation();
   const view = viewForHash(useLocationHash());
@@ -46,21 +41,11 @@ export function SitePage({
   const auth = useAuth();
   const session = activeSession(auth.state);
   useTheme(useCurrentSettings(session !== null).settings?.theme);
-  const generation = auth.state.status === "ok" ? auth.state.value.selectionGeneration : undefined;
-  const pilot = session !== null && generation !== undefined;
-  const onlineRoster =
-    auth.state.status === "ok" && auth.state.value.onlineRosterLocationsAvailable === true;
-  const autoAnsiblexEnabled =
-    pilot && auth.state.status === "ok" && auth.state.value.autoAnsiblexAvailable === true;
-  const autoAnsiblex = useAutoAnsiblex(
-    auth.rosterApi,
-    autoAnsiblexEnabled && !auth.loggingOut ? session : null,
-  );
   const characterId = session?.characterId ?? null;
-  const intelKey = pilot || session === null ? null : streamSessionKey(session);
+  const intelKey = session === null ? null : streamSessionKey(session);
   useLayoutEffect(() => {
-    setIntelOwner?.(pilot ? null : session);
-  }, [session, pilot, setIntelOwner]);
+    setIntelOwner?.(session);
+  }, [session, setIntelOwner]);
   const loginFailed = useLoginFailed();
   const signedIn = characterId !== null;
   const loggedIn = loginSession(auth.state) !== null;
@@ -130,23 +115,6 @@ export function SitePage({
     if (entry?.overPage === true) window.history.back();
     else window.location.replace(PAGE_HASH.intel);
   }, []);
-
-  if (pilot) {
-    return (
-      <AccountSwitchPilotPage
-        key={
-          onlineRoster
-            ? `online:${session.createdAt}:${session.expiresAt}`
-            : `${sessionKey(session)}:${String(generation)}`
-        }
-        auth={auth}
-        session={session}
-        generation={generation}
-        latestSnapshotSource={latestSnapshotSource}
-        autoAnsiblex={autoAnsiblexEnabled ? autoAnsiblex : undefined}
-      />
-    );
-  }
 
   return (
     <>

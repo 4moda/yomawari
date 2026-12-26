@@ -5,9 +5,7 @@ import {
   AUTH_LOGIN_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
-  AUTH_SELECT_CHARACTER_PATH,
   type AuthMeResponse,
-  type AuthSelectCharacterRequest,
 } from "./auth";
 
 describe("auth paths", () => {
@@ -21,16 +19,6 @@ describe("auth paths", () => {
   });
 });
 
-describe("local selection contract", () => {
-  it("exposes a fixture route and only sends a character and generation", () => {
-    expect(AUTH_SELECT_CHARACTER_PATH).toBe("/api/v1/sessions/current/active-character");
-    expectTypeOf<AuthSelectCharacterRequest>().toEqualTypeOf<{
-      readonly characterId: number;
-      readonly generation: number;
-    }>();
-  });
-});
-
 describe("AUTH_FAILED_QUERY", () => {
   it("is login=failed", () => {
     expect(AUTH_FAILED_QUERY).toEqual({ name: "login", value: "failed" });
@@ -38,22 +26,12 @@ describe("AUTH_FAILED_QUERY", () => {
 });
 
 describe("AuthMeResponse", () => {
-  it("has loginAvailable, the session or null, and optional local roster and event stream capabilities", () => {
+  it("has loginAvailable, the session or null, and an optional event stream", () => {
     expectTypeOf<AuthMeResponse>().toEqualTypeOf<{
       readonly loginAvailable: boolean;
       readonly analyticsMeasurementId?: string;
       readonly adUnit?: string;
       readonly acceptedTermsVersion?: string | null;
-      readonly rosterAvailable?: true;
-      readonly accountSetupAvailable?: true;
-      readonly selectionGeneration?: number;
-      readonly sharedSettingsAvailable?: true;
-      readonly characterAnsiblexAvailable?: true;
-      readonly autoAnsiblexAvailable?: true;
-      readonly staticUniverseMapAvailable?: true;
-      readonly latestSnapshotAvailable?: true;
-      readonly onlineRosterLocationsAvailable?: true;
-      readonly browserIntelAvailable?: true;
       readonly eventStream?: {
         readonly url: string;
         readonly expiresAt: string;

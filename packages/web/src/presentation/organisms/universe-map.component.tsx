@@ -23,7 +23,6 @@ import {
 import { nearestSystem } from "../../domain/universe-pick.service";
 import { jumpDistance } from "../../domain/jump-distance.service";
 import { ZOOM_STEP } from "../../domain/map-input.service";
-import type { RosterBridgeWarning } from "../../domain/roster-ansiblex.service";
 import { placeReports } from "../../domain/report-layout.service";
 import { ageMinutes, type KillRecord, newestEnemies, type Report } from "../../domain/report.value";
 import { LocationNote } from "../atoms/location-note.component";
@@ -40,11 +39,6 @@ import { useMapHover } from "../hooks/use-map-hover.hook";
 import type { PlayerLocation } from "../hooks/use-player-location.hook";
 import type { UniverseState } from "../hooks/use-universe.hook";
 import { useUniverseZoom } from "../hooks/use-universe-zoom.hook";
-import {
-  type PlacedBridgeWarning,
-  RosterBridgeWarningAccess,
-  RosterBridgeWarningGlyphs,
-} from "./roster-bridge-warnings.component";
 import styles from "./universe-map.module.scss";
 import { useCountProblem } from "../providers/analytics.provider";
 
@@ -59,7 +53,6 @@ const SELECTED_RADIUS = 8;
 const NO_JUMP_BRIDGES: readonly [number, number][] = [];
 const TILE_GEOMETRY_FROM = 512;
 const NOT_LOCATED: PlayerLocation = { status: "unknown" };
-const NO_BRIDGE_WARNINGS: readonly RosterBridgeWarning[] = [];
 const NO_PILOTS: readonly Pilot[] = [];
 const NO_REPORTS: readonly Report[] = [];
 const NO_KILLS: readonly KillRecord[] = [];
@@ -72,14 +65,11 @@ interface UniverseMapSystem extends MapSystem {
 
 interface UniverseMapProps {
   universe: UniverseState;
-  /** A disposable preview should not share the ordinary map's saved camera. */
-  persistView?: boolean;
   /**
    * The user's Ansiblex jump bridges as pairs of system ids, drawn like gates but dashed. A pair
    * with an end that is not on the map is left out.
    */
   jumpBridges?: readonly (readonly [number, number])[];
-  rosterBridgeWarnings?: readonly RosterBridgeWarning[];
   /** The selected system, ringed if it is in k-space. */
   selected: number | null;
   /**
@@ -113,8 +103,6 @@ interface UniverseMapProps {
   pilots?: readonly Pilot[];
   /** Whether the map moves to the character when first located and whenever the system changes. */
   following?: boolean;
-  /** Explicit follow target system, independent of the player marker (null while unproven). */
-  followSystemId?: number | null;
   /** The follow toggle was pressed, or a drag moved the map away. */
   onFollowingChange?: (following: boolean) => void;
   /** Asks for the character's location now; without it the map has no button for that. */
@@ -225,8 +213,6 @@ export function UniverseMap({ universe, ...props }: UniverseMapProps) {
 function UniverseSvg({
   universe,
   jumpBridges = NO_JUMP_BRIDGES,
-  rosterBridgeWarnings = NO_BRIDGE_WARNINGS,
-  persistView = true,
   selected,
   centreOn,
   search,
@@ -244,7 +230,6 @@ function UniverseSvg({
   following = false,
   onFollowingChange,
   onRefreshLocation,
-  followSystemId,
 }: Omit<UniverseMapProps, "universe"> & { universe: UniverseFile }) {
   const { t } = useTranslation();
   const { width, height } = universe.universeMapBox;
@@ -297,11 +282,6 @@ function UniverseSvg({
   const ringed = useMemo(() => systems.find(({ id }) => id === selected), [systems, selected]);
   const playerId = player.status === "located" ? player.systemId : null;
   const here = useMemo(() => systems.find(({ id }) => id === playerId), [systems, playerId]);
-  const followTargetId = followSystemId === undefined ? playerId : followSystemId;
-  const followTarget = useMemo(
-    () => systems.find(({ id }) => id === followTargetId),
-    [systems, followTargetId],
-  );
   const centreTarget = useMemo(
     () => systems.find(({ id }) => id === centreOn?.id),
     [systems, centreOn],
@@ -332,10 +312,9 @@ function UniverseSvg({
     svgRef,
     layerRef,
     box,
-    persistView,
     following,
-    followTargetId,
-    followTarget,
+    followTargetId: playerId,
+    followTarget: here,
     isPrivateFollow: following && player.status === "located" && player.source === "local",
     onFollowingChange,
     centreOn,
@@ -345,48 +324,6 @@ function UniverseSvg({
     onRest,
   });
   const names = useMemo(() => universeNames(view, regions, systems), [view, regions, systems]);
-  const bridgeWarnings = useMemo(
-    () =>
-      rosterBridgeWarnings.flatMap((bridge) => {
-        const from = systemsById.get(bridge.from);
-        const to = systemsById.get(bridge.to);
-        if (from === undefined || to === undefined) return [];
-        return [
-          {
-            bridge,
-            fromName: from.name,
-            toName: to.name,
-            x: (from.x + to.x) / 2,
-            y: (from.y + to.y) / 2,
-          },
-        ];
-      }),
-    [rosterBridgeWarnings, systemsById],
-  );
-  const [bridgeReason, setBridgeReason] = useState<{
-    warning: PlacedBridgeWarning;
-    pinned: boolean;
-  } | null>(null);
-  const openBridgeReason =
-    bridgeReason && bridgeWarnings.includes(bridgeReason.warning) ? bridgeReason : null;
-  const bridgeInteraction = {
-    warnings: bridgeWarnings,
-    show: (warning: PlacedBridgeWarning) => {
-      setBridgeReason((previous) =>
-        previous?.pinned && bridgeWarnings.includes(previous.warning)
-          ? previous
-          : { warning, pinned: false },
-      );
-    },
-    hide: () => {
-      setBridgeReason((previous) => (previous?.pinned ? previous : null));
-    },
-    toggle: (warning: PlacedBridgeWarning) => {
-      setBridgeReason((previous) =>
-        previous?.warning === warning && previous.pinned ? null : { warning, pinned: true },
-      );
-    },
-  };
   const markers = useMemo(
     () => placeReports(view, systemsById, reports),
     [view, systemsById, reports],
@@ -625,13 +562,6 @@ function UniverseSvg({
           })}
         </ul>
       )}
-      <RosterBridgeWarningAccess
-        {...bridgeInteraction}
-        opened={openBridgeReason?.warning}
-        close={() => {
-          setBridgeReason(null);
-        }}
-      />
       <p id={hintId} className={styles["visually-hidden"]}>
         {t("universe.hint")}
       </p>
@@ -735,7 +665,6 @@ function UniverseSvg({
                 y={system.y}
               />
             ))}
-            <RosterBridgeWarningGlyphs {...bridgeInteraction} />
             {/* Over everything, so that it reads among crowded neighbours. */}
             <TargetMarker
               ref={marker}

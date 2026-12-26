@@ -1,14 +1,5 @@
-import type { AnsiblexAutoSyncStatusResponse } from "@yomawari/shared/jump-bridges";
-import type {
-  AuthAddCharacterStartResponse,
-  AuthMeResponse,
-  AuthOnlineRosterLocationsResponse,
-  AuthRosterResponse,
-  AuthSelectCharacterRequest,
-} from "@yomawari/shared/auth";
+import type { AuthMeResponse } from "@yomawari/shared/auth";
 import type { ApiResult } from "./api-result.port";
-
-export type SelectCharacterResult = "selected" | "stale" | "failed";
 
 /** The login API as the header needs it (ADR 0010). Implemented in infrastructure. */
 export interface AuthApi {
@@ -20,12 +11,4 @@ export interface AuthApi {
   acceptTerms?(characterId: number, version: string): Promise<ApiResult<void>>;
   /** Deletes what the server keeps for the character, and ends its sessions. */
   deleteSavedData?(characterId: number): Promise<ApiResult<void>>;
-  onlineRosterLocations?(
-    signal: AbortSignal,
-  ): Promise<ApiResult<AuthOnlineRosterLocationsResponse>>;
-  autoAnsiblexStatus?(signal: AbortSignal): Promise<ApiResult<AnsiblexAutoSyncStatusResponse>>;
-  triggerAutoAnsiblex?(signal: AbortSignal): Promise<ApiResult<void>>;
-  roster?(signal?: AbortSignal): Promise<ApiResult<AuthRosterResponse>>;
-  selectCharacter?(request: AuthSelectCharacterRequest): Promise<SelectCharacterResult>;
-  startAddCharacter?(accountSetup?: boolean): Promise<ApiResult<AuthAddCharacterStartResponse>>;
 }

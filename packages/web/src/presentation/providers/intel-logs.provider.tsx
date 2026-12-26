@@ -14,7 +14,6 @@ import type { LogFolder, LogFolders } from "../../application/log-folder.port";
 import type { PollTimer } from "../../application/poll-timer.port";
 import { IntelLogSender, type SendReport } from "../../application/send-intel-logs.usecase";
 import { useCurrentSettings } from "../hooks/use-current-settings.hook";
-import { useAuth } from "./auth-api.provider";
 import { useSavedSettings } from "./settings-api.provider";
 import { useAnalytics, useCountProblem } from "./analytics.provider";
 
@@ -55,16 +54,12 @@ interface IntelLogsProviderProps {
  */
 export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsProviderProps) {
   const { owner } = useSavedSettings();
-  const { state } = useAuth();
-  // The opt-in roster preview owns file reading. Selecting the folder must not start
-  // the ordinary sender alongside it.
-  const rosterPreview = state.status === "ok" && state.value.browserIntelAvailable === true;
   const characterId = owner?.characterId;
   const analytics = useAnalytics();
   const [access, setAccess] = useState<{ folder: LogFolder; granted: boolean } | null>(null);
   const [restored, setRestored] = useState(false);
   const [report, setReport] = useState<{ of: IntelLogSender; value: SendReport } | null>(null);
-  const { settings, reload } = useCurrentSettings(!rosterPreview && access?.granted === true);
+  const { settings, reload } = useCurrentSettings(access?.granted === true);
   useEffect(() => {
     if (!folders.supported) return;
     let current = true;
@@ -88,7 +83,7 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
   const activeSender = useRef<IntelLogSender | null>(null);
   const sender = useMemo(
     () =>
-      !rosterPreview && access?.granted && characterId !== undefined
+      access?.granted && characterId !== undefined
         ? new IntelLogSender(
             access.folder,
             api,
@@ -99,7 +94,7 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
             characterId,
           )
         : null,
-    [access, characterId, api, reload, rosterPreview],
+    [access, characterId, api, reload],
   );
 
   useLayoutEffect(() => {

@@ -17,11 +17,6 @@ export type AuthState =
 
 export interface Auth {
   readonly state: AuthState;
-  readonly rosterApi?: AuthApi;
-  readonly verifyOnlineRosterSelection?: (
-    characterId: number,
-    generation: number,
-  ) => Promise<boolean>;
   /** True from the log out's start until its answer. */
   readonly loggingOut: boolean;
   /** Resolves to whether the server ended the session. */
@@ -146,30 +141,8 @@ export function useAuthState(api: AuthApi): Auth {
     return true;
   }, [api, session]);
 
-  const verifyOnlineRosterSelection = async (characterId: number, generation: number) => {
-    if (session === null || state.status !== "ok" || !state.value.onlineRosterLocationsAvailable)
-      return false;
-    const result = await api.me(AbortSignal.timeout(10_000)).catch(() => null);
-    if (result?.kind !== "ok") return false;
-    const me = result.value;
-    if (
-      !me.loginAvailable ||
-      !me.onlineRosterLocationsAvailable ||
-      me.selectionGeneration !== generation + 1 ||
-      me.session?.characterId !== characterId ||
-      me.session.createdAt !== session.createdAt ||
-      me.session.expiresAt !== session.expiresAt ||
-      Date.parse(session.expiresAt) <= Date.now()
-    )
-      return false;
-    setState((current) => (current === state ? { status: "ok", value: me } : current));
-    return true;
-  };
-
   return {
     state,
-    verifyOnlineRosterSelection,
-    rosterApi: api,
     loggingOut: session !== null && loggingOutFor === session,
     logOut,
     acceptTerms,

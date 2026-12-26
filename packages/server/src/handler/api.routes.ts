@@ -4,9 +4,6 @@ import {
   AUTH_LOGIN_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
-  AUTH_ROSTER_PATH,
-  AUTH_ROSTER_SETUP_QUERY,
-  type AuthAddCharacterStartResponse,
 } from "@yomawari/shared/auth";
 import {
   GAME_INFORMATION_PATH,
@@ -18,10 +15,6 @@ import { JUMP_BRIDGES_PATH, JUMP_BRIDGES_SYNC_PATH } from "@yomawari/shared/jump
 import { LOCATION_PATH } from "@yomawari/shared/location";
 import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import { SAVED_DATA_PATH, TERMS_ACCEPTANCE_PATH } from "@yomawari/shared/terms";
-import {
-  ADD_CHARACTER_STATE_PREFIX,
-  type LocalAccountRoster,
-} from "../presentation/identity/local-account-roster.controller";
 import type { JumpBridgeController } from "../presentation/cartography/jump-bridge.controller";
 import type { ReferenceDataController } from "../presentation/diplomacy/reference-data.controller";
 import type { GameClientController } from "../presentation/game-client/game-client.controller";
@@ -85,8 +78,6 @@ export interface ApiRoute {
    * without secrets or echoed input, whose compressed size must tell nothing (BREACH).
    */
   readonly compress?: true;
-  /** Reject even absent Origin for browser-only operations that require it. */
-  readonly requiresWebOrigin?: true;
   /** Asked before the body is read: an answer here ends the request, null lets it on. */
   readonly refuse?: (request: ApiRequest) => Promise<ApiReply | null>;
   readonly handle: (request: ApiRequest) => Promise<ApiReply>;
@@ -112,13 +103,11 @@ export interface ApiControllers {
 export interface ApiRouteOptions {
   /** Secure cookies with the __Host- prefix: true when the web is served over https. */
   readonly secureCookies: boolean;
-  readonly localRoster?: LocalAccountRoster;
-  readonly localAccountSettings?: true;
   readonly realtime?: {
     readonly fileCookies?: (expiresAt: number) => Promise<Readonly<Record<string, string>>>;
     readonly issue: NonNullable<Parameters<AuthController["me"]>[1]>;
     readonly invalidate?: NonNullable<Parameters<AuthController["logout"]>[1]>;
-    readonly closeAfterLogout?: NonNullable<Parameters<AuthController["logout"]>[3]>;
+    readonly closeAfterLogout?: NonNullable<Parameters<AuthController["logout"]>[2]>;
   };
 }
 
@@ -134,7 +123,7 @@ const STATUS_OF_ERROR: Readonly<Record<ApiErrorCode, Exclude<ApiStatus, 200 | 20
 /** How long the login cookie lives: the user has this long at CCP. */
 const LOGIN_COOKIE_SECONDS = 10 * 60;
 
-export function checkCharacterParam(
+function checkCharacterParam(
   params: ApiRequest["params"],
   characterId: NonNullable<AuthSessionResult["characterId"]>,
 ): ApiReply | null {
@@ -187,18 +176,16 @@ async function privateReply(result: unknown): Promise<ApiReply> {
     : { ...response, noStore: true };
 }
 
-/** The session cookie boundary and its auth/optional settings routes, without building the rest
- * of the API. The default composition still applies this same guard to its other private routes. */
-export function createSessionRoutes(
+/** The session cookie boundary and its auth and settings routes. */
+function createSessionRoutes(
   auth: Omit<ApiControllers["auth"], "esiToken">,
-  settings: { readonly handlers: ApiControllers["settings"]; readonly localAccount?: true } | null,
-  { secureCookies, realtime, localRoster }: ApiRouteOptions,
-  terms?: ApiControllers["terms"],
+  settings: ApiControllers["settings"],
+  { secureCookies, realtime }: ApiRouteOptions,
+  terms: ApiControllers["terms"],
 ) {
   // ADR 0010: with Secure, the names get the __Host- prefix, which requires Path=/.
   const prefix = secureCookies ? "__Host-" : "";
   const loginName = `${prefix}yomawari_login`;
-  const addName = `${prefix}yomawari_add_character`;
   const sessionName = `${prefix}yomawari_session`;
   async function fileCookies(expiresAt: number): Promise<ApiCookie[]> {
     if (!realtime?.fileCookies) return [];
@@ -236,9 +223,7 @@ export function createSessionRoutes(
     return characterId === null ? loginRequired(clearSession) : null;
   };
 
-  const settingsResponses: readonly ApiStatus[] = settings?.localAccount
-    ? [200, 400, 401, 403, 503]
-    : [200, 400, 401, 403];
+  const settingsResponses: readonly ApiStatus[] = [200, 400, 401, 403];
   const routes: readonly ApiRoute[] = [
     {
       method: "GET",
@@ -262,35 +247,10 @@ export function createSessionRoutes(
       access: "public",
       responses: [302, 503],
       handle: async ({ query, cookies }) => {
-        const state = query["state"];
-        const add =
-          state?.startsWith(ADD_CHARACTER_STATE_PREFIX) ||
-          (!state && cookies[addName] !== undefined);
-        if (localRoster && add) {
-          const outcome = await localRoster.finish(cookies[sessionName] ?? null, {
-            ...(state !== undefined ? { state } : {}),
-            ...(query["code"] !== undefined ? { code: query["code"] } : {}),
-          });
-          const setupSession = typeof outcome === "object" ? outcome.session : undefined;
-          const success =
-            setupSession !== undefined || outcome === "linked" || outcome === "alreadyLinked";
-          const cookiesAfter = [cookie(addName, "", 0)];
-          if (setupSession) {
-            cookiesAfter.push(cookie(sessionName, setupSession.secret, setupSession.maxAgeSeconds));
-          }
-          return {
-            status: 302,
-            location: localRoster.redirectAfterAdd(success),
-            cookies: cookiesAfter,
-            noStore: true,
-          };
-        }
-        const result = localRoster
-          ? await auth.callback(query, cookieValues(cookies), localRoster)
-          : await auth.callback(query, cookieValues(cookies), undefined, {
-              onEnd: realtime?.invalidate,
-              afterRemoved: realtime?.closeAfterLogout,
-            });
+        const result = await auth.callback(query, cookieValues(cookies), {
+          onEnd: realtime?.invalidate,
+          afterRemoved: realtime?.closeAfterLogout,
+        });
         if (isApiErrorResponse(result)) return reply(result);
         const set = [cookie(loginName, "", 0)];
         if (result.session !== null) {
@@ -312,15 +272,12 @@ export function createSessionRoutes(
             : query["v"] === undefined || query["v"] === "1"
               ? realtime.issue
               : () => null;
-        const { body, clearSession } = localRoster
-          ? await auth.me(cookieValues(cookies), issue, localRoster)
-          : await auth.me(cookieValues(cookies), issue);
+        const { body, clearSession } = await auth.me(cookieValues(cookies), issue);
         const set = clearSession ? [cookie(sessionName, "", 0)] : [];
         set.push(...(await fileCookies(body.session ? Date.parse(body.session.expiresAt) : 0)));
-        const accepted =
-          terms && body.session
-            ? { acceptedTermsVersion: await terms.acceptedVersion(body.session.characterId) }
-            : {};
+        const accepted = body.session
+          ? { acceptedTermsVersion: await terms.acceptedVersion(body.session.characterId) }
+          : {};
         return { status: 200, body: { ...body, ...accepted }, cookies: set, noStore: true };
       },
     },
@@ -331,15 +288,7 @@ export function createSessionRoutes(
       access: "public",
       responses: [204],
       handle: async ({ cookies }) => {
-        if (localRoster)
-          await auth.logout(cookieValues(cookies), realtime?.invalidate, localRoster);
-        else
-          await auth.logout(
-            cookieValues(cookies),
-            realtime?.invalidate,
-            undefined,
-            realtime?.closeAfterLogout,
-          );
+        await auth.logout(cookieValues(cookies), realtime?.invalidate, realtime?.closeAfterLogout);
         return {
           status: 204,
           cookies: [cookie(sessionName, "", 0), ...(await fileCookies(0))],
@@ -347,119 +296,59 @@ export function createSessionRoutes(
         };
       },
     },
-    ...(localRoster
-      ? ([
-          {
-            method: "GET",
-            path: AUTH_ROSTER_PATH,
-            access: "session",
-            responses: [200, 401],
-            async handle({ cookies }) {
-              const roster = await localRoster.roster(cookies[sessionName] ?? null);
-              return roster ? { status: 200, body: roster, noStore: true } : loginRequired(false);
-            },
-          },
-          {
-            method: "POST",
-            path: AUTH_ROSTER_PATH,
-            access: "session",
-            responses: [202, 401, 403, 503],
-            requiresWebOrigin: true,
-            async handle({ cookies, query }) {
-              const requestedSetup = query[AUTH_ROSTER_SETUP_QUERY.name];
-              if (
-                requestedSetup !== undefined &&
-                (requestedSetup !== AUTH_ROSTER_SETUP_QUERY.value || !localRoster.saveBoundSession)
-              ) {
-                return {
-                  status: 403,
-                  body: apiError("forbidden", "Character setup unavailable"),
-                  noStore: true,
-                };
-              }
-              const attempt = await localRoster.start(
-                cookies[sessionName] ?? null,
-                requestedSetup === undefined ? "add" : "setup",
-              );
-              if (attempt.kind === "sessionEnded") return loginRequired(false);
-              if (attempt.kind === "redirect") {
-                return {
-                  status: 202,
-                  body: { redirect: attempt.url } satisfies AuthAddCharacterStartResponse,
-                  cookies: [cookie(addName, "1", 5 * 60)],
-                  noStore: true,
-                };
-              }
-              return {
-                status: 503,
-                body: apiError("unavailable", "Character linking unavailable"),
-                noStore: true,
-              };
-            },
-          },
-        ] satisfies ApiRoute[])
-      : []),
-    ...(settings === null
-      ? []
-      : ([
-          {
-            method: "GET",
-            path: SETTINGS_PATH,
-            access: "session",
-            responses: settingsResponses,
-            handle: async ({ params, cookies }) => {
-              const authResult = await auth.authenticate(cookieValues(cookies));
-              if (authResult.characterId === null) {
-                return {
-                  status: 401,
-                  body: apiError("unauthorized", "Login required"),
-                  cookies: authResult.clearSession ? [cookie(sessionName, "", 0)] : [],
-                  noStore: true,
-                };
-              }
-              const mismatch = checkCharacterParam(params, authResult.characterId);
-              if (mismatch !== null) return mismatch;
-              const { body, clearSession } = await settings.handlers.get(cookieValues(cookies));
-              return {
-                status: statusOf(body),
-                body,
-                cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
-                noStore: true,
-              };
-            },
-          },
-          {
-            // The handler refuses it from other origins (ADR 0010).
-            method: "PUT",
-            path: SETTINGS_PATH,
-            ...(settings.localAccount ? { requiresWebOrigin: true as const } : {}),
-            access: "session",
-            responses: settingsResponses,
-            handle: async ({ params, cookies, body: requestBody }) => {
-              const authResult = await auth.authenticate(cookieValues(cookies));
-              if (authResult.characterId === null) {
-                return {
-                  status: 401,
-                  body: apiError("unauthorized", "Login required"),
-                  cookies: authResult.clearSession ? [cookie(sessionName, "", 0)] : [],
-                  noStore: true,
-                };
-              }
-              const mismatch = checkCharacterParam(params, authResult.characterId);
-              if (mismatch !== null) return mismatch;
-              const { body, clearSession } = await settings.handlers.update(
-                cookieValues(cookies),
-                requestBody,
-              );
-              return {
-                status: statusOf(body),
-                body,
-                cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
-                noStore: true,
-              };
-            },
-          },
-        ] satisfies ApiRoute[])),
+    {
+      method: "GET",
+      path: SETTINGS_PATH,
+      access: "session",
+      responses: settingsResponses,
+      handle: async ({ params, cookies }) => {
+        const authResult = await auth.authenticate(cookieValues(cookies));
+        if (authResult.characterId === null) {
+          return {
+            status: 401,
+            body: apiError("unauthorized", "Login required"),
+            cookies: authResult.clearSession ? [cookie(sessionName, "", 0)] : [],
+            noStore: true,
+          };
+        }
+        const mismatch = checkCharacterParam(params, authResult.characterId);
+        if (mismatch !== null) return mismatch;
+        const { body, clearSession } = await settings.get(cookieValues(cookies));
+        return {
+          status: statusOf(body),
+          body,
+          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+          noStore: true,
+        };
+      },
+    },
+    {
+      // The handler refuses it from other origins (ADR 0010).
+      method: "PUT",
+      path: SETTINGS_PATH,
+      access: "session",
+      responses: settingsResponses,
+      handle: async ({ params, cookies, body: requestBody }) => {
+        const authResult = await auth.authenticate(cookieValues(cookies));
+        if (authResult.characterId === null) {
+          return {
+            status: 401,
+            body: apiError("unauthorized", "Login required"),
+            cookies: authResult.clearSession ? [cookie(sessionName, "", 0)] : [],
+            noStore: true,
+          };
+        }
+        const mismatch = checkCharacterParam(params, authResult.characterId);
+        if (mismatch !== null) return mismatch;
+        const { body, clearSession } = await settings.update(cookieValues(cookies), requestBody);
+        return {
+          status: statusOf(body),
+          body,
+          cookies: clearSession ? [cookie(sessionName, "", 0)] : [],
+          noStore: true,
+        };
+      },
+    },
   ];
   const protect = (routes: readonly ApiRoute[]): readonly ApiRoute[] =>
     routes.map((route) =>
@@ -488,12 +377,7 @@ export function createApiRoutes(
     loginRequired,
     protect,
     routes: sessionRoutes,
-  } = createSessionRoutes(
-    auth,
-    { handlers: settings, ...(options.localAccountSettings ? { localAccount: true } : {}) },
-    options,
-    terms,
-  );
+  } = createSessionRoutes(auth, settings, options, terms);
 
   /** For what needs the character's own ESI token: 401 without a session, 403 for another character. */
   const asCharacter = async (
@@ -503,7 +387,7 @@ export function createApiRoutes(
       esi: Awaited<ReturnType<typeof auth.esiToken>>,
       characterId: NonNullable<AuthSessionResult["characterId"]>,
     ) => unknown,
-    mode: "read" | "sync" | "gameCommand" = "read",
+    okStatus: 200 | 202 = 200,
   ): Promise<ApiReply> => {
     const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
     if (characterId === null) return loginRequired(clearSession);
@@ -513,16 +397,8 @@ export function createApiRoutes(
     // The session ended between the two reads.
     if (esi.clearSession) return loginRequired(true);
     const body = await call(esi, characterId);
-    if (
-      mode === "read" &&
-      esi.isEsiAuthorizationCurrent &&
-      !(await esi.isEsiAuthorizationCurrent())
-    ) {
-      // A stale request must not clear the new cookie after successful account setup.
-      return loginRequired(false);
-    }
     return {
-      status: statusOf(body, mode === "gameCommand" ? 202 : 200),
+      status: statusOf(body, okStatus),
       body,
       cookies: [],
       noStore: true,
@@ -553,35 +429,30 @@ export function createApiRoutes(
         return { ...(await reply(terms.accept(characterId, requestBody))), noStore: true };
       },
     },
-    // Not for a local account of several characters: how one of them leaves it is undecided.
-    ...(options.localRoster
-      ? []
-      : ([
-          {
-            // The handler refuses it from other origins (ADR 0010).
-            method: "DELETE",
-            path: SAVED_DATA_PATH,
-            access: "session",
-            responses: [204, 400, 401, 403],
-            handle: async ({ params, cookies }) => {
-              const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
-              if (characterId === null) return loginRequired(clearSession);
-              const mismatch = checkCharacterParam(params, characterId);
-              if (mismatch !== null) return mismatch;
-              const deleted = await savedData.delete(
-                cookieValues(cookies),
-                options.realtime?.invalidate,
-                options.realtime?.closeAfterLogout,
-              );
-              if (!deleted) return loginRequired(true);
-              return {
-                status: 204,
-                cookies: [cookie(sessionName, "", 0), ...(await fileCookies(0))],
-                noStore: true,
-              };
-            },
-          },
-        ] satisfies ApiRoute[])),
+    {
+      // The handler refuses it from other origins (ADR 0010).
+      method: "DELETE",
+      path: SAVED_DATA_PATH,
+      access: "session",
+      responses: [204, 400, 401, 403],
+      handle: async ({ params, cookies }) => {
+        const { characterId, clearSession } = await auth.authenticate(cookieValues(cookies));
+        if (characterId === null) return loginRequired(clearSession);
+        const mismatch = checkCharacterParam(params, characterId);
+        if (mismatch !== null) return mismatch;
+        const deleted = await savedData.delete(
+          cookieValues(cookies),
+          options.realtime?.invalidate,
+          options.realtime?.closeAfterLogout,
+        );
+        if (!deleted) return loginRequired(true);
+        return {
+          status: 204,
+          cookies: [cookie(sessionName, "", 0), ...(await fileCookies(0))],
+          noStore: true,
+        };
+      },
+    },
     {
       method: "GET",
       path: JUMP_BRIDGES_PATH,
@@ -638,11 +509,9 @@ export function createApiRoutes(
             jumpBridges.sync?.(
               characterId,
               esi,
-              esi.isEsiAuthorizationCurrent ??
-                (async () =>
-                  (await auth.authenticate(cookieValues(cookies))).characterId === characterId),
+              async () =>
+                (await auth.authenticate(cookieValues(cookies))).characterId === characterId,
             ) ?? apiError("unavailable", "Ansiblex sync unavailable"),
-          "sync",
         ),
     },
     {
@@ -697,9 +566,6 @@ export function createApiRoutes(
           controllers.referenceData?.contacts(result.token) ??
             apiError("unavailable", "Data unavailable"),
         );
-        if (result.isEsiAuthorizationCurrent && !(await result.isEsiAuthorizationCurrent())) {
-          return loginRequired(false);
-        }
         return { ...response, noStore: true };
       },
     },
@@ -746,12 +612,7 @@ export function createApiRoutes(
       access: "session",
       responses: [202, 400, 401, 403, 404, 503],
       handle: ({ params, cookies, body }) =>
-        asCharacter(
-          cookies,
-          params,
-          (esi) => controllers.gameClient.waypoint(body, esi),
-          "gameCommand",
-        ),
+        asCharacter(cookies, params, (esi) => controllers.gameClient.waypoint(body, esi), 202),
     },
     {
       // Writes to the game client. The handler refuses it from other origins (ADR 0010).
@@ -760,12 +621,7 @@ export function createApiRoutes(
       access: "session",
       responses: [202, 400, 401, 403, 404, 503],
       handle: ({ params, cookies, body }) =>
-        asCharacter(
-          cookies,
-          params,
-          (esi) => controllers.gameClient.information(body, esi),
-          "gameCommand",
-        ),
+        asCharacter(cookies, params, (esi) => controllers.gameClient.information(body, esi), 202),
     },
   ];
   return protect(routes);

@@ -176,28 +176,13 @@ describe("SettingsPage", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("offers to delete the saved data under General, except for a local account", async () => {
+  it("offers to delete the saved data under General", async () => {
     const name = "Delete my saved data";
-    const view = show(fakeSettings());
+    show(fakeSettings());
     await screen.findByRole("combobox", { name: "Add an intel channel" });
     expect(screen.queryByRole("button", { name })).toBeNull();
     fireEvent.click(category("General"));
     expect(screen.getByRole("button", { name })).toBeTruthy();
-    view.unmount();
-
-    const auth = fakeAuth();
-    show(fakeSettings(), {
-      ...auth,
-      me: async () => {
-        const me = await auth.me();
-        return me.kind === "ok"
-          ? { kind: "ok", value: { ...me.value, accountSetupAvailable: true } }
-          : me;
-      },
-    });
-    await screen.findByRole("combobox", { name: "Add an intel channel" });
-    fireEvent.click(category("General"));
-    expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
   it("opens the terms to read over the settings, and comes back to them", async () => {

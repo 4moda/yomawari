@@ -37,7 +37,6 @@ function transformOf(layer: Element) {
 
 interface MountProps {
   box?: { width: number; height: number };
-  persistView?: boolean;
   following?: boolean;
   followTargetId?: number | null;
   followTarget?: { x: number; y: number };
@@ -75,7 +74,6 @@ function mountZoom(initialProps: MountProps = {}) {
         svgRef,
         layerRef,
         box: props.box ?? { width: 1000, height: 1000 },
-        persistView: props.persistView ?? false,
         following: props.following ?? false,
         followTargetId: props.followTargetId ?? null,
         followTarget: props.followTarget,

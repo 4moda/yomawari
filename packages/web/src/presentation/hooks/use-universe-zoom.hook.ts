@@ -216,7 +216,6 @@ interface UseUniverseZoomOptions {
   svgRef: RefObject<SVGSVGElement | null>;
   layerRef: RefObject<SVGGElement | null>;
   box: MapSize;
-  persistView: boolean;
   following: boolean;
   followTargetId: number | null;
   followTarget: { x: number; y: number } | undefined;
@@ -238,7 +237,6 @@ export function useUniverseZoom({
   svgRef,
   layerRef,
   box,
-  persistView,
   following,
   followTargetId,
   followTarget,
@@ -275,7 +273,7 @@ export function useUniverseZoom({
   // Box units per screen pixel; null until the map has had a size.
   const unitRef = useRef<number | null>(null);
   // Where the map was left at the last visit, and how to remember where it is.
-  const [leftAt, rememberView] = useMapView(persistView);
+  const [leftAt, rememberView] = useMapView();
   // A view that has followed Local can reveal the system even after dragging away or logging out.
   const privateView = useRef(false);
   useLayoutEffect(() => {

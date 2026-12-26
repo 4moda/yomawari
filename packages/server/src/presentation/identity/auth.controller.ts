@@ -20,7 +20,6 @@ import {
   SESSION_USECASE_TOKEN,
   type SessionUseCase,
 } from "../../application/identity/session.usecase";
-import type { LocalAccountRoster } from "./local-account-roster.controller";
 import type {
   Session,
   SessionId,
@@ -44,7 +43,7 @@ export interface AuthCookieValues {
 }
 
 /** Send the browser to CCP, and keep `loginCookie` until the callback. */
-export interface LoginStart {
+interface LoginStart {
   readonly redirect: string;
   readonly loginCookie: string;
 }
@@ -59,14 +58,12 @@ export interface AuthSessionResult {
 export interface AuthEsiTokenResult {
   readonly token: EsiAccessToken | null;
   readonly clearSession: boolean;
-  /** Opted-in local ESI operations recheck this exact binding before giving data back or saving. */
-  readonly isEsiAuthorizationCurrent?: () => Promise<boolean>;
   /** Set when the refresh failed, so the `null` token may work next time. */
   readonly refreshFailed?: true;
 }
 
 /** Back to the web, with the new session's secret and lifetime on success. */
-export interface CallbackResult {
+interface CallbackResult {
   readonly redirect: string;
   readonly session: { readonly secret: string; readonly maxAgeSeconds: number } | null;
 }
@@ -105,7 +102,6 @@ export class AuthController {
   async callback(
     query: Readonly<Record<string, string>>,
     cookies: AuthCookieValues,
-    localRoster?: LocalAccountRoster,
     sessionEndHooks?: SessionEndHooks,
   ): Promise<CallbackResult | ApiErrorResponse> {
     if (this.login === null) return notConfigured();
@@ -120,17 +116,6 @@ export class AuthController {
         pending: pendingLogin(cookies.login),
         oldSecret: cookies.session ?? null,
         ...(sessionEndHooks ? { sessionEndHooks } : {}),
-        ...(localRoster
-          ? {
-              beforeReplacing: (id) => localRoster.revoke(id),
-              ...(localRoster.saveBoundSession
-                ? { saveBoundSession: localRoster.saveBoundSession.bind(localRoster) }
-                : {
-                    bindVerifiedSession: (session, ownerHash) =>
-                      localRoster.bindVerifiedSession(session, ownerHash),
-                  }),
-            }
-          : {}),
       });
     } catch {
       log.error({ event: "sso_login_failed", reason: "session_save_failed" });
@@ -193,7 +178,6 @@ export class AuthController {
   async me(
     cookies: AuthCookieValues,
     issueStream?: (session: SessionMetadata) => EventStream | null | Promise<EventStream | null>,
-    localRoster?: LocalAccountRoster,
   ): Promise<{ body: AuthMeResponse; clearSession: boolean }> {
     const session =
       this.login === null ? null : await this.sessions.current(cookies.session ?? null);
@@ -204,9 +188,6 @@ export class AuthController {
           ? {}
           : { analyticsMeasurementId: this.analyticsMeasurementId }),
         ...(this.adUnit === null ? {} : { adUnit: this.adUnit }),
-        ...(session !== null && localRoster && (await localRoster.hasBinding(session))
-          ? { rosterAvailable: true as const }
-          : {}),
         ...(issueStream === undefined
           ? {}
           : {
@@ -231,13 +212,8 @@ export class AuthController {
   async logout(
     cookies: AuthCookieValues,
     onEnd?: (id: SessionId) => void,
-    localRoster?: LocalAccountRoster,
     afterRemoved?: (id: SessionId) => Promise<void>,
   ): Promise<void> {
-    if (localRoster && cookies.session !== undefined) {
-      const session = await this.sessions.current(cookies.session);
-      if (session !== null) await localRoster.revoke(session.id);
-    }
     await this.sessions.logOut(cookies.session ?? null, onEnd, afterRemoved);
   }
 }
@@ -246,7 +222,7 @@ function notConfigured(): ApiErrorResponse {
   return apiError("unavailable", "SSO not configured");
 }
 
-export function pendingLogin(cookie: string | undefined): PendingLogin | null {
+function pendingLogin(cookie: string | undefined): PendingLogin | null {
   const [state, codeVerifier, extra] = cookie?.split(".") ?? [];
   if (state === undefined || codeVerifier === undefined || extra !== undefined) return null;
   return { state, codeVerifier };

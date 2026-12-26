@@ -320,7 +320,6 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
             <AccountStatus
               state={auth.state}
               loggingOut={auth.loggingOut}
-              {...(auth.rosterApi ? { rosterApi: auth.rosterApi } : {})}
               loginWarning={loginWarning}
               settingsWarning={settingsWarning}
               settingsBubble={

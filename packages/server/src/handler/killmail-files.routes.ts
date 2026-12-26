@@ -1,8 +1,6 @@
 import type { KillmailFilesController } from "../presentation/activity/killmail-files.controller";
 
-export function createLatestKillmailFileRoute(
-  files: Pick<KillmailFilesController, "latestKillmails">,
-) {
+function createLatestKillmailFileRoute(files: Pick<KillmailFilesController, "latestKillmails">) {
   return {
     path: "/killmails/v1/latest.json",
     responses: [200, 401, 404],

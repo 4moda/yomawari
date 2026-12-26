@@ -30,17 +30,10 @@ interface CharacterEntryProps {
   readonly name: string;
   /** Why the character needs a new login: marks the row, and is its login link. */
   readonly loginWarning?: string | null;
-  /** What stands after the name. */
-  readonly children?: ReactNode;
 }
 
 /** One character in the menu's list. */
-export function CharacterEntry({
-  characterId,
-  name,
-  loginWarning = null,
-  children,
-}: CharacterEntryProps) {
+export function CharacterEntry({ characterId, name, loginWarning = null }: CharacterEntryProps) {
   return (
     <li className={styles.entry}>
       <span className={styles.face}>
@@ -55,7 +48,6 @@ export function CharacterEntry({
           </a>
         )}
       </span>
-      {children}
     </li>
   );
 }
