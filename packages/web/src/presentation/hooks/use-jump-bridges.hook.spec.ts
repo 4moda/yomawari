@@ -26,9 +26,9 @@ describe("useJumpBridges", () => {
 
     const { result } = render(api, 91000001);
 
-    expect(result.current).toEqual([]);
+    expect(result.current.pairs).toEqual([]);
     await waitFor(() => {
-      expect(result.current).toEqual([
+      expect(result.current.pairs).toEqual([
         [1, 2],
         [3, 4],
       ]);
@@ -57,7 +57,9 @@ describe("useJumpBridges", () => {
     });
     rerender({ id: 91000001 });
     expect(sync).toHaveBeenCalledOnce();
-    expect(result.current).toEqual(expected);
+    expect(result.current.pairs).toEqual(expected);
+    // Out of date: a link may be missing.
+    expect(result.current.status).toBe(value === null ? "failed" : "ok");
   });
 
   it.each([
@@ -76,7 +78,7 @@ describe("useJumpBridges", () => {
       await Promise.resolve();
     });
     expect(get).toHaveBeenCalledOnce();
-    expect(result.current).toEqual(expected);
+    expect(result.current.pairs).toEqual(expected);
     expect(sync).not.toHaveBeenCalled();
   });
 
@@ -85,7 +87,7 @@ describe("useJumpBridges", () => {
 
     const { result } = render(api, null);
 
-    expect(result.current).toEqual([]);
+    expect(result.current.pairs).toEqual([]);
     expect(api.get).not.toHaveBeenCalled();
   });
 
@@ -104,7 +106,7 @@ describe("useJumpBridges", () => {
       expect(spy).toHaveBeenCalled();
     });
     await Promise.resolve();
-    expect(result.current).toEqual([]);
+    expect(result.current.pairs).toEqual([]);
   });
 
   it("asks again for a new character and drops the old one's bridges at once", async () => {
@@ -116,13 +118,13 @@ describe("useJumpBridges", () => {
     };
     const { result, rerender } = render(api, 91000001);
     await waitFor(() => {
-      expect(result.current).toEqual([[1, 2]]);
+      expect(result.current.pairs).toEqual([[1, 2]]);
     });
 
     rerender({ id: 91000002 });
-    expect(result.current).toEqual([]);
+    expect(result.current.pairs).toEqual([]);
     await waitFor(() => {
-      expect(result.current).toEqual([[5, 6]]);
+      expect(result.current.pairs).toEqual([[5, 6]]);
     });
   });
 
@@ -132,12 +134,12 @@ describe("useJumpBridges", () => {
     };
     const { result, rerender } = render(api, 91000001);
     await waitFor(() => {
-      expect(result.current).toEqual([[1, 2]]);
+      expect(result.current.pairs).toEqual([[1, 2]]);
     });
 
     rerender({ id: null });
 
-    expect(result.current).toEqual([]);
+    expect(result.current.pairs).toEqual([]);
   });
 
   it("drops an answer that arrives after the character changed", async () => {
@@ -157,12 +159,12 @@ describe("useJumpBridges", () => {
 
     rerender({ id: 91000002 });
     await waitFor(() => {
-      expect(result.current).toEqual([[5, 6]]);
+      expect(result.current.pairs).toEqual([[5, 6]]);
     });
     late({ kind: "ok", value: response([1, 2]) });
     await Promise.resolve();
 
-    expect(result.current).toEqual([[5, 6]]);
+    expect(result.current.pairs).toEqual([[5, 6]]);
   });
 
   it("works under StrictMode, which runs the effect twice", async () => {
@@ -173,7 +175,7 @@ describe("useJumpBridges", () => {
     const { result } = render(api, 91000001, true);
 
     await waitFor(() => {
-      expect(result.current).toEqual([[1, 2]]);
+      expect(result.current.pairs).toEqual([[1, 2]]);
     });
   });
 });

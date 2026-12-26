@@ -4,20 +4,12 @@ import { describe, expect, it } from "vitest";
 import { I18nProvider } from "../providers/i18n.provider";
 import { AccountMenu, CharacterEntry } from "./account-menu.component";
 
-const session = {
-  characterId: 91000001,
-  characterName: "Some Pilot",
-  scopes: [],
-  createdAt: "2026-12-08T12:00:00.000Z",
-  expiresAt: "2027-01-07T12:00:00.000Z",
-};
-
 function Harness() {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLElement>(null);
   return (
     <AccountMenu
-      session={session}
+      shown={{ characterId: 91000001, name: "Some Pilot" }}
       open={open}
       onOpenChange={setOpen}
       trigger={trigger}

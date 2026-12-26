@@ -2,6 +2,9 @@
 export const AUTH_LOGIN_PATH = "/api/auth/login";
 /** On the login path: adds a character to the session the browser has (ADR 0034). */
 export const AUTH_ADD_QUERY = { name: "add", value: "1" } as const;
+
+/** Where a link goes that adds a character, or logs an added one in again. */
+export const AUTH_ADD_PATH = `${AUTH_LOGIN_PATH}?${AUTH_ADD_QUERY.name}=${AUTH_ADD_QUERY.value}`;
 /** DELETE: takes an added character out of this browser. */
 export const AUTH_LINKED_CHARACTER_PATH = "/api/v1/sessions/current/characters/:characterId";
 /** Where CCP sends the browser back; registered with CCP as the callback URL. */

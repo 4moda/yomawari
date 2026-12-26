@@ -56,6 +56,28 @@ describe("AlertStack", () => {
     expect(onDismiss).toHaveBeenCalledWith(1);
   });
 
+  it("names who of several characters is near, the nearest first", () => {
+    const near = ["Main", "Scout", "Hauler", "Miner"].map((name, i) => ({
+      characterId: i,
+      name,
+      jumps: i,
+    }));
+    render(
+      <AlertStack
+        alerts={[alert(1)]}
+        systems={systems}
+        distances={new Map([[1, 0]])}
+        nearTo={() => near}
+        onOpen={vi.fn()}
+        onDismiss={vi.fn()}
+      />,
+      { wrapper: I18nProvider },
+    );
+    expect(screen.getByRole("button", { name: /System 1/ }).textContent).toContain(
+      "Main: 0 jumpsScout: 1 jumpHauler: 2 jumps+1 more",
+    );
+  });
+
   it("says that a friend may be among them while the contacts are not read", () => {
     render(
       <AlertStack

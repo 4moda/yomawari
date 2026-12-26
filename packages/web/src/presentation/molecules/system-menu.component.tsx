@@ -24,6 +24,7 @@ const WAYPOINTS = [
   ["destination", "menu.destination"],
   ["waypoint", "menu.waypoint"],
 ] as const;
+const INFORMATION = ["information", "menu.information"] as const;
 
 /**
  * Radix picks an item on every Enter or Space keydown, so a key held on "Set destination" would open
@@ -37,7 +38,8 @@ function ignoreKeyRepeat(event: KeyboardEvent) {
 
 /**
  * The menu of a solar system (ADR 0019). A destination or waypoint is sent only by picking a
- * character from its submenu, even when there is just one.
+ * character from its submenu, even when there is just one; the information window, which changes
+ * nothing, only when there are several.
  */
 export function SystemMenu({ system, actions, onOpenChange, children }: SystemMenuProps) {
   const { t } = useTranslation();
@@ -48,8 +50,9 @@ export function SystemMenu({ system, actions, onOpenChange, children }: SystemMe
   const SubPlace = narrow ? Fragment : ContextMenu.Portal;
   if (actions === undefined) return children;
   const { characters } = actions;
-  // With more characters, this one gets the information window (issue #76, stage 2).
   const [first] = characters;
+  const only = characters.length === 1 ? first : undefined;
+  const chosenFor = only === undefined ? [...WAYPOINTS, INFORMATION] : WAYPOINTS;
   const offline = (character: MenuCharacter) =>
     character.online === false && (
       <Text as="span" tone="muted">
@@ -96,7 +99,7 @@ export function SystemMenu({ system, actions, onOpenChange, children }: SystemMe
             <ContextMenu.Separator className={styles.separator} />
             {first !== undefined && (
               <>
-                {WAYPOINTS.map(([command, label]) => (
+                {chosenFor.map(([command, label]) => (
                   <ContextMenu.Sub key={command}>
                     <ContextMenu.SubTrigger asChild>
                       <MenuItem>
@@ -139,18 +142,20 @@ export function SystemMenu({ system, actions, onOpenChange, children }: SystemMe
                   </ContextMenu.Sub>
                 ))}
                 <ContextMenu.Separator className={styles.separator} />
-                <ContextMenu.Item
-                  asChild
-                  disabled={first.online === false}
-                  onSelect={() => {
-                    actions.send("information", first, system);
-                  }}
-                >
-                  <MenuItem>
-                    {t("menu.information")}
-                    {offline(first)}
-                  </MenuItem>
-                </ContextMenu.Item>
+                {only !== undefined && (
+                  <ContextMenu.Item
+                    asChild
+                    disabled={only.online === false}
+                    onSelect={() => {
+                      actions.send("information", only, system);
+                    }}
+                  >
+                    <MenuItem>
+                      {t("menu.information")}
+                      {offline(only)}
+                    </MenuItem>
+                  </ContextMenu.Item>
+                )}
               </>
             )}
             <ContextMenu.Item

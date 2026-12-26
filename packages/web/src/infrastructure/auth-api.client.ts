@@ -1,5 +1,10 @@
 import { isApiErrorResponse } from "@yomawari/shared/api-error";
-import { AUTH_LOGOUT_PATH, AUTH_ME_PATH, type AuthMeResponse } from "@yomawari/shared/auth";
+import {
+  AUTH_LINKED_CHARACTER_PATH,
+  AUTH_LOGOUT_PATH,
+  AUTH_ME_PATH,
+  type AuthMeResponse,
+} from "@yomawari/shared/auth";
 import {
   savedDataPath,
   termsAcceptancePath,
@@ -26,11 +31,22 @@ const authMeSchema: z.ZodType<AuthMeResponse> = z
         expiresAt: z.iso.datetime(),
       })
       .nullable(),
+    linkedCharacters: z
+      .array(
+        z.object({
+          characterId: z.number().int().positive(),
+          characterName: z.string(),
+          scopes: z.array(z.string()),
+          loginRequired: z.boolean(),
+        }),
+      )
+      .optional(),
   })
-  .transform(({ analyticsMeasurementId, acceptedTermsVersion, ...me }) => ({
+  .transform(({ analyticsMeasurementId, acceptedTermsVersion, linkedCharacters, ...me }) => ({
     ...me,
     ...(analyticsMeasurementId === undefined ? {} : { analyticsMeasurementId }),
     ...(acceptedTermsVersion === undefined ? {} : { acceptedTermsVersion }),
+    ...(linkedCharacters === undefined ? {} : { linkedCharacters }),
   }));
 
 /** The login API over HTTP, on the same origin (the session cookie goes with it). */
@@ -70,6 +86,11 @@ export class AuthApiClient implements AuthApi {
   logout(): Promise<ApiResult<void>> {
     delete this.initialStream;
     return this.change(204, AUTH_LOGOUT_PATH, { method: "DELETE" });
+  }
+
+  removeCharacter(id: number): Promise<ApiResult<void>> {
+    const path = AUTH_LINKED_CHARACTER_PATH.replace(":characterId", String(id));
+    return this.change(204, path, { method: "DELETE" });
   }
 
   acceptTerms(id: number, version: string): Promise<ApiResult<void>> {

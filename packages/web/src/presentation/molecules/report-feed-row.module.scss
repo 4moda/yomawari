@@ -17,6 +17,13 @@
   align-items: baseline;
 }
 
+// Whose jumps they are, small enough to leave the line as it is.
+.whose {
+  display: inline-block;
+  margin-right: var(--space-1);
+  vertical-align: middle;
+}
+
 .meta {
   margin-left: auto;
   white-space: nowrap;

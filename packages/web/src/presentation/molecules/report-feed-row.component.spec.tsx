@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
+import type { NearPilot } from "../../domain/nearest-pilot.service";
 import type { FeedEntry } from "../../domain/report-feed.service";
 import { I18nProvider } from "../providers/i18n.provider";
 import type { KillRecord, ReportPilot } from "../../domain/report.value";
@@ -7,7 +8,7 @@ import { ReportFeedRow } from "./report-feed-row.component";
 
 const system = { name: "Jita", securityStatus: 0.94, securityBand: "high" } as const;
 
-function show(jumps: number | null, fresh = false) {
+function show(jumps: number | null, fresh = false, nearest?: NearPilot) {
   const onOpen = vi.fn();
   const entry: FeedEntry = {
     systemId: 30000142,
@@ -19,7 +20,13 @@ function show(jumps: number | null, fresh = false) {
   };
   render(
     <ul>
-      <ReportFeedRow entry={entry} system={system} fresh={fresh} onOpen={onOpen} />
+      <ReportFeedRow
+        entry={entry}
+        nearest={nearest}
+        system={system}
+        fresh={fresh}
+        onOpen={onOpen}
+      />
     </ul>,
     { wrapper: I18nProvider },
   );
@@ -41,6 +48,12 @@ describe("ReportFeedRow", () => {
     expect(row?.hasAttribute("data-fresh")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Show Jita on the map" }));
     expect(onOpen).toHaveBeenCalledWith(30000142);
+  });
+
+  it("shows whom the jumps are counted from, when there are several", () => {
+    const nearest = { characterId: 2, name: "Scout", jumps: 2 };
+    show(2, false, nearest);
+    expect(screen.getByRole("img", { name: "Scout" })).toBeTruthy();
   });
 
   it("follows a change of the enemies alone, as when one was seen elsewhere since", () => {

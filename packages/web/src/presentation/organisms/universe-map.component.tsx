@@ -23,15 +23,19 @@ import {
 import { nearestSystem } from "../../domain/universe-pick.service";
 import { jumpDistance } from "../../domain/jump-distance.service";
 import { ZOOM_STEP } from "../../domain/map-input.service";
+import type { NearPilot, Pilot } from "../../domain/nearest-pilot.service";
+import type { PartialJumpBridge } from "../../domain/shared-jump-bridges.service";
+import { stackPilots } from "../../domain/pilot-stack.service";
 import { placeReports } from "../../domain/report-layout.service";
 import { ageMinutes, type KillRecord, newestEnemies, type Report } from "../../domain/report.value";
 import { LocationNote } from "../atoms/location-note.component";
-import { type Pilot, PilotMarker } from "../atoms/pilot-marker.component";
+import { PilotMarker } from "../atoms/pilot-marker.component";
 import { Loading } from "../atoms/loading.component";
 import { Text } from "../atoms/text.component";
 import { TargetMarker, type TargetMarkerHandle } from "../atoms/target-marker.component";
 import { ReportCard } from "../molecules/report-card.component";
 import { MapControls } from "../molecules/map-controls.component";
+import { PartialBridgeList, PartialBridges } from "../molecules/partial-bridges.component";
 import { ReportMarker } from "../molecules/report-marker.component";
 import { SystemMenu } from "../molecules/system-menu.component";
 import type { SystemMenuActions } from "../hooks/use-game-client.hook";
@@ -51,6 +55,7 @@ const SELECTED_RADIUS = 8;
 
 /** The same empty list every time, so the paths are not made again for nothing. */
 const NO_JUMP_BRIDGES: readonly [number, number][] = [];
+const NO_PARTIAL_BRIDGES: readonly PartialJumpBridge[] = [];
 const TILE_GEOMETRY_FROM = 512;
 const NOT_LOCATED: PlayerLocation = { status: "unknown" };
 const NO_PILOTS: readonly Pilot[] = [];
@@ -70,6 +75,8 @@ interface UniverseMapProps {
    * with an end that is not on the map is left out.
    */
   jumpBridges?: readonly (readonly [number, number])[];
+  /** The Ansiblex that only some of the characters can use. */
+  partialBridges?: readonly PartialJumpBridge[];
   /** The selected system, ringed if it is in k-space. */
   selected: number | null;
   /**
@@ -97,7 +104,9 @@ interface UniverseMapProps {
   menu?: SystemMenuActions;
   /** A click picked the system whose dot is nearest to it (the parent selects it). */
   onPick: (id: number) => void;
-  /** Where the logged-in character is: what the map follows. */
+  /** Whom the hover card counts the jumps from, by system, while several characters are shown. */
+  nearest?: ReadonlyMap<number, NearPilot> | undefined;
+  /** Where the character shown is: what the map follows. Not known while several are shown. */
   player?: PlayerLocation;
   /** The pilots marked on the map; one whose system is not on the map has no marker. */
   pilots?: readonly Pilot[];
@@ -213,12 +222,14 @@ export function UniverseMap({ universe, ...props }: UniverseMapProps) {
 function UniverseSvg({
   universe,
   jumpBridges = NO_JUMP_BRIDGES,
+  partialBridges = NO_PARTIAL_BRIDGES,
   selected,
   centreOn,
   search,
   menu,
   onPick,
   player = NOT_LOCATED,
+  nearest,
   pilots = NO_PILOTS,
   reports = NO_REPORTS,
   killRecords = NO_KILLS,
@@ -395,16 +406,7 @@ function UniverseSvg({
     keyed.current = null;
   };
 
-  const marked = useMemo(() => {
-    const countBySystem = new Map<number, number>();
-    return pilots.flatMap((pilot) => {
-      const system = systems.find(({ id }) => id === pilot.systemId);
-      if (system === undefined) return [];
-      const stackIndex = countBySystem.get(pilot.systemId) ?? 0;
-      countBySystem.set(pilot.systemId, stackIndex + 1);
-      return [{ pilot, system, stackIndex }];
-    });
-  }, [systems, pilots]);
+  const marked = useMemo(() => stackPilots(view, systemsById, pilots), [view, systemsById, pilots]);
 
   // Where a system is now in the frame, for its card.
   const cardAnchor = (svg: SVGSVGElement, system: { x: number; y: number }) => {
@@ -457,6 +459,7 @@ function UniverseSvg({
     if (system === undefined) return null;
     const report = reports.find(({ systemId }) => systemId === system.id);
     const gate = report?.intel?.gateSystemId;
+    const near = nearest?.get(system.id);
     return (
       <ReportCard
         id={cardId}
@@ -465,7 +468,11 @@ function UniverseSvg({
           universe.constellations.find(({ id }) => id === system.constellationId)?.name ?? null
         }
         regionName={universe.regions.find(({ id }) => id === system.regionId)?.name ?? null}
-        jumps={playerId === null ? null : jumpDistance(universe.stargates, playerId, system.id)}
+        jumps={
+          near?.jumps ??
+          (playerId === null ? null : jumpDistance(universe.stargates, playerId, system.id))
+        }
+        jumpsFrom={near?.name}
         report={report}
         kills={killRecords.filter(({ systemId }) => systemId === system.id)}
         complete={reportsComplete}
@@ -562,6 +569,9 @@ function UniverseSvg({
           })}
         </ul>
       )}
+      <div className={styles["visually-hidden"]}>
+        <PartialBridgeList bridges={partialBridges} systems={systemsById} />
+      </div>
       <p id={hintId} className={styles["visually-hidden"]}>
         {t("universe.hint")}
       </p>
@@ -610,6 +620,13 @@ function UniverseSvg({
                 d={paths.jumpBridges}
               />
             )}
+            {partialBridges.length > 0 && (
+              <PartialBridges
+                bridges={partialBridges}
+                systems={systemsById}
+                labelled={names.kind === "system"}
+              />
+            )}
             {tiledDots.map(({ band, tile, d }) => (
               <path
                 key={band + ":" + tile}
@@ -651,18 +668,18 @@ function UniverseSvg({
                 .join()}
             />
             {/* On top, so that nothing hides a pilot of the viewer's. */}
-            {marked.map(({ pilot, system, stackIndex }) => (
+            {marked.map(({ pilot, at, stackIndex }) => (
               <PilotMarker
                 stackIndex={stackIndex}
                 raised={markers.some(
                   ({ report, detailed }) =>
-                    detailed && newestEnemies(report) !== null && report.systemId === system.id,
+                    detailed && newestEnemies(report) !== null && report.systemId === at.id,
                 )}
                 key={pilot.characterId}
                 characterId={pilot.characterId}
                 name={pilot.name}
-                x={system.x}
-                y={system.y}
+                x={at.x}
+                y={at.y}
               />
             ))}
             {/* Over everything, so that it reads among crowded neighbours. */}

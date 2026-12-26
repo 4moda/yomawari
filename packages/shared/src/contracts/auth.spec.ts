@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
+  AUTH_ADD_PATH,
   AUTH_ADD_QUERY,
   AUTH_CALLBACK_PATH,
   AUTH_FAILED_QUERY,
@@ -30,6 +31,7 @@ describe("AUTH_FAILED_QUERY", () => {
 describe("adding a character", () => {
   it("is a login with add=1, and a path per added character", () => {
     expect(AUTH_ADD_QUERY).toEqual({ name: "add", value: "1" });
+    expect(AUTH_ADD_PATH).toBe("/api/auth/login?add=1");
     expect(AUTH_LINKED_CHARACTER_PATH).toBe("/api/v1/sessions/current/characters/:characterId");
   });
 });

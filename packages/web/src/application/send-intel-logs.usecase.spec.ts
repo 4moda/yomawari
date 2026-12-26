@@ -71,6 +71,28 @@ function setUp(files: Record<string, string>) {
 }
 
 describe("IntelLogSender", () => {
+  it("reads the logs of all the user's characters, and takes a line they share once", async () => {
+    const second = "North_Intel_20261214_110001_91000002.txt";
+    const files = {
+      [NORTH]: header("North Intel") + line(60, "both") + line(50, "first only"),
+      [second]: header("North Intel") + line(60, "both"),
+      "North_Intel_20261214_110002_91000003.txt": header("North Intel") + line(40, "a stranger"),
+    };
+    const { sender, texts } = setUp(files);
+    const poll = () => sender.poll(["North Intel"], 10, () => true, [91000001, 91000002]);
+    await poll();
+    expect(texts()).toEqual([["both", "first only"]]);
+
+    // The first character has left the game: the second still hears the channel.
+    files[second] += line(30, "second only");
+    await poll();
+    expect(texts()).toEqual([["both", "first only"], ["second only"]]);
+    // The first one's log gets the same line a moment later.
+    files[NORTH] += line(30, "second only") + line(30, "same second");
+    await poll();
+    expect(texts()[2]).toEqual(["same second"]);
+  });
+
   it("fills in the last minutes first, then sends only what is added", async () => {
     const files = {
       [NORTH]: header("North Intel") + line(900, "too old") + line(60, "first"),
@@ -279,10 +301,10 @@ describe("IntelLogSender", () => {
 
     wait(LIST_EVERY_MS);
     files["North_Intel_20261214_110100_91000001.txt"] =
-      header("North Intel") + line(90, "late") + line(30, "newer");
+      header("North Intel") + line(90, "late") + line(30, "same second");
     await poll();
 
-    expect(texts()).toEqual([["newer"], ["newer"]]);
+    expect(texts()).toEqual([["newer"], ["same second"]]);
   });
 
   it("reads a file again at the next poll after a failed read", async () => {

@@ -15,6 +15,8 @@ interface ReportCardProps {
   regionName: string | null;
   /** Jumps through gates from where the character is; null when that is not known. */
   jumps: number | null;
+  /** Whom the jumps are counted from, when that is not plain. */
+  jumpsFrom?: string | undefined;
   report: Report | undefined;
   /** The system's kills, the newest first. */
   kills: readonly KillRecord[];
@@ -36,6 +38,7 @@ export function ReportCard({
   constellationName,
   regionName,
   jumps,
+  jumpsFrom,
   report,
   kills,
   complete,
@@ -69,7 +72,9 @@ export function ReportCard({
       )}
       {jumps !== null && (
         <Text size="small" tone="muted">
-          {t("report.jumps", { count: jumps })}
+          {jumpsFrom === undefined
+            ? t("report.jumps", { count: jumps })
+            : t("report.jumpsFrom", { count: jumps, name: jumpsFrom })}
         </Text>
       )}
       <ReportDetails

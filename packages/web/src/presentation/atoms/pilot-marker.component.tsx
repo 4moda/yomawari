@@ -2,13 +2,6 @@ import { useId, useState } from "react";
 import { characterPortraitUrl } from "../../domain/portrait-url.service";
 import styles from "./pilot-marker.module.scss";
 
-/** A character and the system it is in. The map draws one marker for each. */
-export interface Pilot {
-  characterId: number;
-  name: string;
-  systemId: number;
-}
-
 /** Portrait frame in screen pixels, and the size asked of the image server (2x for sharp screens). */
 const PORTRAIT_DIAMETER = 20;
 const PORTRAIT_REQUEST_SIZE = 64;

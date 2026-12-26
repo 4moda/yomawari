@@ -28,7 +28,10 @@ interface Link {
 // Estimated from the in-game 2D map, in universe map units.
 const BRIDGE_RADIUS = 620;
 
-function bridgeCurve(a: MapSystem, b: MapSystem): string {
+type Point = Pick<MapSystem, "x" | "y">;
+
+/** The curve of an Ansiblex, and the point halfway along it. */
+export function bridgeShape(a: Point, b: Point): { readonly d: string; readonly middle: Point } {
   // Bow upward (right for vertical links), independent of the order of the two ends.
   const leftToRight = a.x < b.x || (a.x === b.x && a.y < b.y);
   const dx = b.x - a.x;
@@ -39,7 +42,10 @@ function bridgeCurve(a: MapSystem, b: MapSystem): string {
   const bend = leftToRight ? -offset : offset;
   const cx = (a.x + b.x) / 2 - dy * bend;
   const cy = (a.y + b.y) / 2 + dx * bend;
-  return `M${String(a.x)} ${String(a.y)}Q${String(cx)} ${String(cy)} ${String(b.x)} ${String(b.y)}`;
+  return {
+    d: `M${String(a.x)} ${String(a.y)}Q${String(cx)} ${String(cy)} ${String(b.x)} ${String(b.y)}`,
+    middle: { x: (a.x + 2 * cx + b.x) / 4, y: (a.y + 2 * cy + b.y) / 4 },
+  };
 }
 
 function segments(
@@ -54,7 +60,7 @@ function segments(
     if (a !== undefined && b !== undefined) {
       lines.push(
         kind === "bridge"
-          ? bridgeCurve(a, b)
+          ? bridgeShape(a, b).d
           : `M${String(a.x)} ${String(a.y)}L${String(b.x)} ${String(b.y)}`,
       );
     }

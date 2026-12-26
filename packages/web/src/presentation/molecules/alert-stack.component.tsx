@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CLOSE_JUMPS } from "../../domain/enemy-alert.service";
+import type { NearPilot } from "../../domain/nearest-pilot.service";
 import { reportRows, unlisted } from "../../domain/report-rows.service";
 import { Age } from "../atoms/age.component";
 import { IconButton } from "../atoms/icon-button.component";
@@ -23,12 +24,21 @@ interface AlertCardProps {
   readonly alert: EnemyAlert;
   readonly system: string;
   readonly jumps: number | null;
+  readonly near: readonly NearPilot[];
   readonly contactsMissing: boolean;
   readonly onOpen: (systemId: number) => void;
   readonly onDismiss: (id: number) => void;
 }
 
-function AlertCard({ alert, system, jumps, contactsMissing, onOpen, onDismiss }: AlertCardProps) {
+function AlertCard({
+  alert,
+  system,
+  jumps,
+  near,
+  contactsMissing,
+  onOpen,
+  onDismiss,
+}: AlertCardProps) {
   const { t } = useTranslation();
   const { id, systemId, source, side, at, notVisible } = alert;
   const card = useRef<HTMLLIElement>(null);
@@ -81,6 +91,18 @@ function AlertCard({ alert, system, jumps, contactsMissing, onOpen, onDismiss }:
           <Text as="span" size="large" strong>
             {system}
           </Text>
+          {near.length > 0 && (
+            <Text as="span" size="small">
+              <span className={styles.near}>
+                {near.slice(0, ROWS_MAX).map(({ characterId, name, jumps: count }) => (
+                  <span key={characterId}>{t("alert.near", { name, count })}</span>
+                ))}
+                {near.length > ROWS_MAX && (
+                  <span>{t("report.more", { count: near.length - ROWS_MAX })}</span>
+                )}
+              </span>
+            </Text>
+          )}
           {shown.map((row, index) =>
             row.kind === "pilot" ? (
               <Text as="span" key={index}>
@@ -131,8 +153,10 @@ interface AlertStackProps {
   readonly alerts: readonly EnemyAlert[];
   /** Every system by id; null while the universe file is not there. */
   readonly systems: ReadonlyMap<number, { readonly name: string }> | null;
-  /** Jumps from where the character is now. */
+  /** Jumps from where the character (the nearest of several) is now. */
   readonly distances: ReadonlyMap<number, number> | null;
+  /** Which of several characters are near a system, the nearest first. */
+  readonly nearTo?: ((systemId: number) => readonly NearPilot[]) | undefined;
   /** The contacts could not be read: who is named may be a friend. */
   readonly contactsMissing?: boolean;
   /** A card was clicked. */
@@ -148,6 +172,7 @@ export function AlertStack({
   alerts,
   systems,
   distances,
+  nearTo,
   contactsMissing = false,
   onOpen,
   onDismiss,
@@ -165,6 +190,7 @@ export function AlertStack({
               alert={alert}
               system={systems?.get(alert.systemId)?.name ?? ""}
               jumps={distances?.get(alert.systemId) ?? null}
+              near={nearTo?.(alert.systemId) ?? []}
               contactsMissing={contactsMissing}
               onOpen={onOpen}
               onDismiss={onDismiss}

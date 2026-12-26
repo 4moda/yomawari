@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { ALERT_JUMPS_DEFAULT, REPORT_MINUTES_DEFAULT } from "@yomawari/shared/settings";
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { jumpDistances } from "../../domain/jump-distance.service";
+import { nearestPilots, pilotsWithin } from "../../domain/nearest-pilot.service";
 import { searchSystems } from "../../domain/system-search.service";
 import { Button } from "../atoms/button.component";
 import { Heading } from "../atoms/heading.component";
@@ -12,6 +13,7 @@ import { WarningNote } from "../atoms/warning-note.component";
 import { useAlertsStopped } from "../hooks/use-alerts-stopped.hook";
 import { activeSession, type Auth } from "../hooks/use-auth.hook";
 import { useChangeSettings } from "../hooks/use-change-settings.hook";
+import { useCharacters } from "../hooks/use-characters.hook";
 import { useCurrentSettings } from "../hooks/use-current-settings.hook";
 import { useEnemyAlerts } from "../hooks/use-enemy-alerts.hook";
 import { useFeedFilter } from "../hooks/use-feed-filter.hook";
@@ -20,10 +22,8 @@ import { useGameClient } from "../hooks/use-game-client.hook";
 import { useIntelReports } from "../hooks/use-intel-reports.hook";
 import { useMapReports } from "../hooks/use-map-reports.hook";
 import { useOwnWindow } from "../hooks/use-own-window.hook";
-import { useJumpBridges } from "../hooks/use-jump-bridges.hook";
 import { useKillReports } from "../hooks/use-kill-reports.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
-import { usePlayerLocation } from "../hooks/use-player-location.hook";
 import { useSoundLocked } from "../hooks/use-sound-locked.hook";
 import { useSovereignty } from "../hooks/use-sovereignty.hook";
 import { useUniverse } from "../hooks/use-universe.hook";
@@ -39,6 +39,7 @@ import { MapSearch } from "../molecules/map-search.component";
 import { useAnalytics } from "../providers/analytics.provider";
 import { useAlertTools } from "../providers/alerts.provider";
 import { useIntelLogs } from "../providers/intel-logs.provider";
+import { CharacterWatch } from "../organisms/character-watch.component";
 import { ReportFeed } from "../organisms/report-feed.component";
 import { SystemDock } from "../organisms/system-dock.component";
 import { UniverseMap } from "../organisms/universe-map.component";
@@ -82,8 +83,6 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   );
   const session = activeSession(auth.state);
   const characterId = session?.characterId ?? null;
-  // The logged-in character's Ansiblex jump bridges, drawn on the map; none while logged out.
-  const jumpBridges = useJumpBridges(characterId);
   // The feed's own window, while it is detached from the panel (ADR 0016).
   const {
     window: feedWindow,
@@ -104,8 +103,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
         : null,
     [universe],
   );
-  const location = usePlayerLocation({
-    characterId: auth.loggingOut ? null : characterId,
+  const characters = useCharacters(auth, {
     sessionStartedAt: session?.createdAt,
     folder: logs.folder,
     needsPermission: logs.needsPermission,
@@ -114,10 +112,17 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     ownWindow: feedWindow,
     background: hiddenTimer,
   });
-  const player = location.location;
+  const { main, everyone, pilots, jumpBridges, linkedProblems } = characters;
+  const player = main.location;
   // What is wrong is marked in the header on the icon where it can be put right: the portrait for
   // what needs a new login, the settings for the rest.
   const intelProblem = logs.report?.problem ?? null;
+  const linkedWarnings = new Map(
+    [...linkedProblems].map(([id, problem]) => [
+      id,
+      t(problem === "sessionEnded" ? "auth.sessionEnded" : "location.scopeMissing"),
+    ]),
+  );
   const loginWarning =
     player.status === "sessionEnded"
       ? t("auth.sessionEnded")
@@ -129,18 +134,19 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   const intelStopped =
     logs.folder !== null &&
     player.status !== "sessionEnded" &&
-    (logs.needsPermission || location.permissionDenied);
+    (logs.needsPermission || main.permissionDenied);
   const settingsWarning = intelStopped
     ? t("intelLogs.stopped")
     : intelProblem !== null && intelProblem !== "loggedOut" && player.status !== "sessionEnded"
       ? t(`intelLogs.problem.${intelProblem}`)
       : null;
-  const fromLocal = player.status === "located" && player.source === "local";
+  const isLocated = pilots.length > 0;
   // Nothing can alert until a new login: then nothing is asked for behind the game, and there is
   // no sound to enable.
-  const noAlerts = player.status === "sessionEnded" || player.status === "scopeMissing";
+  const noAlerts =
+    player.status === "sessionEnded" || (player.status === "scopeMissing" && !characters.several);
   const background = noAlerts ? null : hiddenTimer;
-  const soundLocked = useSoundLocked(sound, soundOn && player.status === "located");
+  const soundLocked = useSoundLocked(sound, soundOn && isLocated);
   const stopped = useAlertsStopped(
     characterId !== null && !auth.loggingOut && player.status === "sessionEnded",
     soundOn ? sound : null,
@@ -169,15 +175,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   // Whether the dock of the selected system is open: the user's picks open it, its button closes
   // it.
   const [dockOpen, setDockOpen] = useState(false);
-  // Who is marked on the map: for now only the logged-in character.
-  const character =
-    session !== null ? { id: session.characterId, name: session.characterName } : null;
-  const pilots =
-    character !== null && player.status === "located"
-      ? [{ characterId: character.id, name: character.name, systemId: player.systemId }]
-      : undefined;
-  // The system menu's commands to the character's game, and what came of them.
-  const game = useGameClient(character);
+  // The system menu's commands to the characters' games, and what came of them.
+  const game = useGameClient(characters.targets, characters.online, characters.refreshOnline);
   // Who holds which system, for the dock: loaded while it is open, again when the login changes.
   const sovereignty = useSovereignty(dockOpen, characterId);
   const systemsById = useMemo(
@@ -187,18 +186,28 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
         : null,
     [universe],
   );
-  // The jumps from where the character is; null while that is not known.
-  const playerId = player.status === "located" ? player.systemId : null;
-  const reachable = useMemo(
+  // The jumps from where the characters are.
+  const pilotDistances = useMemo(
     () =>
-      universe.status === "ok" && playerId !== null
-        ? jumpDistances(universe.value.stargates, playerId)
-        : null,
-    [universe, playerId],
+      universe.status === "ok"
+        ? pilots.map((pilot) => ({
+            ...pilot,
+            distances: jumpDistances(universe.value.stargates, pilot.systemId),
+          }))
+        : [],
+    [universe, pilots],
+  );
+  const nearest = useMemo(() => nearestPilots(pilotDistances), [pilotDistances]);
+  // From the nearest of them; null while nobody's place is known.
+  const reachable = useMemo(
+    () => (nearest.size === 0 ? null : new Map([...nearest].map(([id, { jumps }]) => [id, jumps]))),
+    [nearest],
   );
   // Only itself reachable: a system without stargates (J-space), from where nothing can be counted.
-  const noGates = reachable?.size === 1;
+  const noGates =
+    pilotDistances.length > 0 && pilotDistances.every((pilot) => pilot.distances.size === 1);
   const distances = noGates ? null : reachable;
+  const alertJumps = settings?.alertJumps ?? ALERT_JUMPS_DEFAULT;
   // Also in J-space, where only the character's own system can be counted.
   const alerts = useEnemyAlerts(
     mapReports,
@@ -207,8 +216,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
       sessionStartedAt: session?.createdAt,
       ...(intel === null ? {} : { observedIntel: intel.lines }),
       distances: reachable,
-      located: player.status === "located",
-      maxJumps: settings?.alertJumps ?? ALERT_JUMPS_DEFAULT,
+      located: isLocated,
+      maxJumps: alertJumps,
     },
     soundOn ? sound : null,
   );
@@ -235,6 +244,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   const [notice, setNotice] = useState<
     | "auth.failed"
     | "auth.logoutFailed"
+    | "auth.removeFailed"
     | "search.wormhole"
     | "feed.window.blocked"
     | "alert.soundNotSaved"
@@ -280,6 +290,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
       alerts={alerts.alerts}
       systems={systemsById}
       distances={reachable}
+      nearTo={everyone ? (id) => pilotsWithin(pilotDistances, id, alertJumps) : undefined}
       contactsMissing={contactsMissing}
       onOpen={openFromFeed}
       onDismiss={alerts.dismiss}
@@ -290,7 +301,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     <ReportFeed
       reports={mapReports}
       systems={systemsById}
-      distances={location.pending ? undefined : distances}
+      distances={characters.pending ? undefined : distances}
+      nearest={everyone ? nearest : undefined}
       noGates={noGates}
       onOpen={openFromFeed}
       filter={feedFilter}
@@ -321,6 +333,15 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
               state={auth.state}
               loggingOut={auth.loggingOut}
               loginWarning={loginWarning}
+              linkedWarnings={linkedWarnings}
+              shown={characters.shownId}
+              onShow={characters.show}
+              onRemove={(id) => {
+                setNotice(null);
+                void auth.removeCharacter(id).then((ok) => {
+                  if (!ok) setNotice("auth.removeFailed");
+                });
+              }}
               settingsWarning={settingsWarning}
               settingsBubble={
                 intelStopped ? (
@@ -371,6 +392,9 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
       }
       flush
     >
+      {characters.watches.map((watch) => (
+        <CharacterWatch key={watch.characterId} {...watch} onChange={characters.onWatched} />
+      ))}
       <div className={styles.page}>
         <SplitViewTemplate
           separatorLabel={t("panel.resize")}
@@ -379,7 +403,8 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
           main={
             <UniverseMap
               universe={universe}
-              jumpBridges={jumpBridges}
+              jumpBridges={jumpBridges.everyone}
+              partialBridges={jumpBridges.partial}
               reports={reports}
               killRecords={records}
               reportMinutes={reportMinutes}
@@ -410,17 +435,15 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                 />
               }
               menu={game.menu}
-              player={player}
-              {...(pilots && { pilots })}
+              // Nobody to follow while all are shown: the map stays where it is.
+              {...(characters.player && { player: characters.player })}
+              pilots={pilots}
+              nearest={everyone ? nearest : undefined}
               following={following}
               onFollowingChange={setFollowing}
               // Not while the Local log, read all the time, gives the location, nor without a login
               // that allows asking for it.
-              onRefreshLocation={
-                characterId === null || auth.loggingOut || fromLocal || noAlerts
-                  ? undefined
-                  : location.refresh
-              }
+              onRefreshLocation={auth.loggingOut ? undefined : characters.refresh}
               onPick={(id) => {
                 // The ring moves to the clicked system; the zoom and pan stay where they are.
                 setSelected(id);
@@ -442,6 +465,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                   contactsLoading={contactsLoading}
                   system={selectedSystem}
                   jumps={distances?.get(selectedSystem.id) ?? null}
+                  jumpsFrom={everyone ? nearest.get(selectedSystem.id)?.name : undefined}
                   sovereignty={held}
                   menu={game.menu}
                   onClose={() => {
@@ -481,7 +505,11 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
         />
       </div>
       <div className={styles.commands}>
-        <CommandNotices notices={game.notices} onDismiss={game.dismiss} />
+        <CommandNotices
+          notices={game.notices}
+          several={characters.several}
+          onDismiss={game.dismiss}
+        />
       </div>
       {/* Outside the page, so that it also shows over the about page, which hides this one. */}
       {stopped.shown &&

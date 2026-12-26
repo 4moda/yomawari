@@ -6,7 +6,13 @@ import type { Analytics } from "../../application/analytics.port";
 import type { AuthApi } from "../../application/auth-api.port";
 import { AnalyticsProvider } from "../providers/analytics.provider";
 import { AuthApiProvider, useAuth } from "../providers/auth-api.provider";
-import { activeSession, AUTH_RETRY_MAX_MS, AUTH_RETRY_MS, loginSession } from "./use-auth.hook";
+import {
+  activeSession,
+  linkedCharacters,
+  AUTH_RETRY_MAX_MS,
+  AUTH_RETRY_MS,
+  loginSession,
+} from "./use-auth.hook";
 
 const pilot = {
   loginAvailable: true,
@@ -277,6 +283,25 @@ describe("useAuth", () => {
       expect(acceptTerms).toHaveBeenLastCalledWith(91000001, TERMS_VERSION);
     },
   );
+
+  it("takes a character out of the list only when the server did", async () => {
+    const added = { characterId: 2, characterName: "Hauler", scopes: [], loginRequired: false };
+    const removeCharacter = vi
+      .fn<NonNullable<AuthApi["removeCharacter"]>>()
+      .mockResolvedValueOnce({ kind: "error", code: "unavailable" })
+      .mockResolvedValue({ kind: "ok", value: undefined });
+    const me: AuthApi["me"] = () =>
+      Promise.resolve({ kind: "ok", value: { ...pilot, linkedCharacters: [added] } });
+    const { result } = render({ me, logout: vi.fn(), removeCharacter });
+    await waitFor(() => {
+      expect(linkedCharacters(result.current.state)).toEqual([added]);
+    });
+    expect(await act(() => result.current.removeCharacter(2))).toBe(false);
+    expect(linkedCharacters(result.current.state)).toEqual([added]);
+    expect(await act(() => result.current.removeCharacter(2))).toBe(true);
+    expect(linkedCharacters(result.current.state)).toEqual([]);
+    expect(activeSession(result.current.state)).toEqual(pilot.session);
+  });
 
   it("ends the session only when the server deleted the saved data", async () => {
     const deleteSavedData = vi

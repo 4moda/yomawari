@@ -1,0 +1,10 @@
+.portrait {
+  display: block;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background-color: var(--color-bg);
+
+  > svg {
+    display: block;
+  }
+}
