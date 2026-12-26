@@ -117,7 +117,7 @@ describe("ReportFeed", () => {
         reports={read}
         systems={systems}
         distances={undefined}
-        filter={{ sort: "newest", maxJumps: null, kind: "killmail" }}
+        filter={{ sort: "newest", maxJumps: null, kind: "killmail", characterId: null }}
         onFilterChange={vi.fn()}
         onOpen={vi.fn()}
       />,

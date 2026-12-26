@@ -67,23 +67,6 @@
   padding: 2px var(--space-3);
 }
 
-// Where there is something to choose: the button fills the row, the login goes below.
-.choice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-
-  > button:first-child {
-    flex: 1;
-    min-width: 0;
-  }
-
-  > .login {
-    flex-basis: 100%;
-    padding-inline: var(--space-3);
-  }
-}
-
 .face {
   position: relative; // for a WarningBadge
   flex: 0 0 auto;

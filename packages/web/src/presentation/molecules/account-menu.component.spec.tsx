@@ -9,7 +9,7 @@ function Harness() {
   const trigger = useRef<HTMLElement>(null);
   return (
     <AccountMenu
-      shown={{ characterId: 91000001, name: "Some Pilot" }}
+      main={{ characterId: 91000001, name: "Some Pilot" }}
       open={open}
       onOpenChange={setOpen}
       trigger={trigger}

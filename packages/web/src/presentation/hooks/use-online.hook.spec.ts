@@ -40,10 +40,31 @@ describe("useOnline", () => {
     expect(online.mock.calls).toEqual([[1], [2]]);
     expect(result.current.online.get(1)?.online).toBe(false);
     expect(result.current.online.get(2)?.online).toBeNull();
+    online.mockClear();
     await wait(ONLINE_POLL_MS - 1);
-    expect(online).toHaveBeenCalledTimes(2);
+    expect(online.mock.calls.filter(([id]) => id === 1)).toHaveLength(0);
     await wait(1);
-    expect(online).toHaveBeenCalledTimes(4);
+    expect(online.mock.calls.filter(([id]) => id === 1)).toHaveLength(1);
+  });
+
+  it("asks again soon until there is a first answer, unless it is not allowed to", async () => {
+    show(true);
+    await wait(ONLINE_FRESH_MS * 2);
+    expect(online.mock.calls.filter(([id]) => id === 2)).toHaveLength(3);
+    online.mockReset().mockResolvedValue({ kind: "error", code: "forbidden" });
+    show(true);
+    await wait(ONLINE_FRESH_MS * 2);
+    expect(online.mock.calls.filter(([id]) => id === 1)).toHaveLength(1);
+  });
+
+  it("keeps the last answer that could be told", async () => {
+    online.mockResolvedValue({ kind: "ok", value: { online: true } });
+    const { result } = show(true);
+    await wait(0);
+    const { confirmedAt } = result.current.online.get(1) ?? {};
+    online.mockResolvedValue({ kind: "ok", value: { online: null } });
+    await wait(ONLINE_POLL_MS);
+    expect(result.current.online.get(1)).toEqual({ online: null, confirmed: true, confirmedAt });
   });
 
   it("asks only on request otherwise, and not again for a fresh answer", async () => {

@@ -104,16 +104,18 @@ interface UniverseMapProps {
   menu?: SystemMenuActions;
   /** A click picked the system whose dot is nearest to it (the parent selects it). */
   onPick: (id: number) => void;
-  /** Whom the hover card counts the jumps from, by system, while several characters are shown. */
+  /** Whom the hover card counts the jumps from, by system, while there are several characters. */
   nearest?: ReadonlyMap<number, NearPilot> | undefined;
-  /** Where the character shown is: what the map follows. Not known while several are shown. */
-  player?: PlayerLocation;
+  /** Where the character is; with several, the one the map follows. */
+  player?: PlayerLocation | undefined;
   /** The pilots marked on the map; one whose system is not on the map has no marker. */
   pilots?: readonly Pilot[];
   /** Whether the map moves to the character when first located and whenever the system changes. */
   following?: boolean;
   /** The follow toggle was pressed, or a drag moved the map away. */
   onFollowingChange?: (following: boolean) => void;
+  /** Chooses whom to follow, while there are several characters; in place of the toggle. */
+  followPicker?: ReactNode;
   /** Asks for the character's location now; without it the map has no button for that. */
   onRefreshLocation?: (() => void) | undefined;
 }
@@ -240,6 +242,7 @@ function UniverseSvg({
   warnings,
   following = false,
   onFollowingChange,
+  followPicker,
   onRefreshLocation,
 }: Omit<UniverseMapProps, "universe"> & { universe: UniverseFile }) {
   const { t } = useTranslation();
@@ -353,10 +356,14 @@ function UniverseSvg({
     };
   }, [aimAt, systemAt]);
   // J-space is in the universe file but not on the map; abyssal space is not even in the file.
-  const offMapName =
-    playerId !== null && here === undefined
-      ? (universe.systems.find(({ id }) => id === playerId)?.name ?? null)
-      : null;
+  // With several characters each one there is named, followed or not.
+  const offMap = (
+    followPicker === undefined
+      ? playerId === null
+        ? []
+        : [{ characterId: 0, name: undefined, systemId: playerId }]
+      : pilots
+  ).filter(({ systemId }) => !systemsById.has(systemId));
 
   // d3-zoom swallows the click after a drag (clickDistance), so this is a click in place.
   const pick = (event: MouseEvent<SVGSVGElement>) => {
@@ -498,6 +505,7 @@ function UniverseSvg({
           onShowAll={showAll}
           following={following}
           onFollowingChange={playerId === null ? undefined : onFollowingChange}
+          followPicker={followPicker}
           onRefreshLocation={onRefreshLocation}
         />
       </div>
@@ -510,9 +518,16 @@ function UniverseSvg({
       <div className={styles.notes}>
         {warnings}
         {contactsMissing && <LocationNote note={{ kind: "contactsMissing" }} />}
-        {playerId !== null && here === undefined && (
-          <LocationNote note={{ kind: "offMap", system: offMapName }} />
-        )}
+        {offMap.map(({ characterId, name, systemId }) => (
+          <LocationNote
+            key={characterId}
+            note={{
+              kind: "offMap",
+              name,
+              system: universe.systems.find(({ id }) => id === systemId)?.name ?? null,
+            }}
+          />
+        ))}
       </div>
       {/* The report markers' text, beside the picture like the pilots', and the keyboard's way to
           their cards; not announced on each poll. */}

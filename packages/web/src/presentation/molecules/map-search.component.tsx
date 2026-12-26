@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ButtonGroup } from "../atoms/button-group.component";
 import { IconButton } from "../atoms/icon-button.component";
+import { usePressOutside } from "../hooks/use-press-outside.hook";
 import styles from "./map-search.module.scss";
 import { SystemSearch, type SystemSearchProps } from "./system-search.component";
 
@@ -36,18 +37,8 @@ export function MapSearch({
     button.current?.focus();
   };
 
-  // A press elsewhere takes the focus where it lands. Caught on the way down, as the map's zoom
-  // stops the events of its own.
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) dismiss();
-    };
-    document.addEventListener("pointerdown", onPointerDown, true);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-    };
-  }, [open, dismiss]);
+  // A press elsewhere takes the focus where it lands.
+  usePressOutside(root, open, dismiss);
 
   useEffect(() => {
     if (!shortcut) return;

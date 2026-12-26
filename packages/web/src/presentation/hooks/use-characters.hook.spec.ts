@@ -90,18 +90,19 @@ describe("useCharacters", () => {
   it("follows the one character, asking nothing more, when there are no others", async () => {
     const { result } = setUp([]);
     await waitFor(() => {
-      expect(result.current.player).toMatchObject({ status: "located", systemId: 100 });
+      expect(result.current.main.location).toMatchObject({ status: "located", systemId: 100 });
     });
-    expect(result.current).toMatchObject({ several: false, everyone: false, watches: [] });
+    expect(result.current).toMatchObject({ several: false, watches: [] });
+    expect(result.current.pilots).toHaveLength(1);
     expect(online).not.toHaveBeenCalled();
   });
 
-  it("shows everyone at first, and watches only those whose login is good", async () => {
+  it("watches everyone, but asks only those whose login is good", async () => {
     const { result } = setUp();
     await waitFor(() => {
       expect(result.current.pilots).toHaveLength(1);
     });
-    expect(result.current).toMatchObject({ everyone: true, player: undefined });
+    expect(result.current.characters.map(({ id }) => id)).toEqual([MAIN, SCOUT, HAULER]);
     expect(result.current.watches).toEqual([{ characterId: SCOUT, inputs }]);
     expect(result.current.linkedProblems).toEqual(new Map([[HAULER, "sessionEnded"]]));
     expect(online.mock.calls).toEqual([[MAIN], [SCOUT]]);
@@ -130,20 +131,59 @@ describe("useCharacters", () => {
       expect(result.current.pilots.map(({ name }) => name)).toEqual(["Some Pilot"]);
     });
     expect(result.current.watches).toEqual([{ characterId: SCOUT, inputs: null }]);
+    expect(result.current.characters.map(({ status }) => status)).toEqual([
+      "located",
+      "offline",
+      "unknown",
+    ]);
+    expect(result.current.places.get(MAIN)).toMatchObject({ systemId: 100 });
+    expect(result.current.places.has(SCOUT)).toBe(false);
   });
 
-  it("is about the one shown only, with commands offered to it first", () => {
+  it("places nobody before it is known who is in the game, nor when that cannot be told", async () => {
+    let answer: (value: Awaited<ReturnType<GameClientApi["online"]>>) => void = () => {};
+    online.mockImplementation(
+      (id) =>
+        new Promise((resolve) => {
+          if (id === MAIN) answer = resolve;
+        }),
+    );
     const { result } = setUp();
-    act(() => {
-      result.current.show(SCOUT);
-      result.current.onWatched(SCOUT, scoutAt(200));
+    await waitFor(() => {
+      expect(result.current.main.location.status).toBe("located");
     });
-    expect(result.current).toMatchObject({ everyone: false, player: { systemId: 200 } });
+    expect(result.current).toMatchObject({ pilots: [], pending: true });
+    expect(result.current.characters[0]?.status).toBe("locating");
+    act(() => {
+      answer({ kind: "ok", value: { online: null } });
+    });
+    await waitFor(() => {
+      expect(result.current.characters[0]?.status).toBe("unknown");
+    });
+    expect(result.current.pilots).toEqual([]);
+  });
+
+  it("takes a later move in the Local log as being in the game", async () => {
+    online.mockResolvedValue({ kind: "ok", value: { online: false } });
+    const { result } = setUp();
+    await waitFor(() => {
+      expect(result.current.characters[1]?.status).toBe("offline");
+    });
+    const moved = scoutAt(200);
+    act(() => {
+      result.current.onWatched(SCOUT, {
+        ...moved,
+        location: {
+          ...moved.location,
+          location: {
+            status: "located",
+            source: "local",
+            systemId: 200,
+            observedAt: Date.now() + 1_000,
+          },
+        },
+      });
+    });
     expect(result.current.pilots.map(({ name }) => name)).toEqual(["Scout Pilot"]);
-    expect(result.current.targets.map(({ id }) => id)).toEqual([SCOUT, MAIN, HAULER]);
-    act(() => {
-      result.current.show(MAIN);
-    });
-    expect(result.current.watches).toEqual([]);
   });
 });

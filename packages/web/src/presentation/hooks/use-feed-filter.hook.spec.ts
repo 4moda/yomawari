@@ -15,13 +15,14 @@ describe("useFeedFilter", () => {
     expect(first.result.current[0]).toEqual(DEFAULT_FEED_FILTER);
 
     act(() => {
-      first.result.current[1]({ sort: "newest", kind: "intel", maxJumps: null });
+      first.result.current[1]({ sort: "newest", kind: "intel", maxJumps: null, characterId: 2 });
     });
 
     expect(renderHook(() => useFeedFilter()).result.current[0]).toEqual({
       sort: "newest",
       kind: "intel",
       maxJumps: null,
+      characterId: 2,
     });
   });
 
@@ -32,6 +33,7 @@ describe("useFeedFilter", () => {
       sort: "newest",
       kind: "killmail",
       maxJumps: 5,
+      characterId: null,
     });
   });
 
@@ -42,6 +44,7 @@ describe("useFeedFilter", () => {
     '{"sort":"far","kind":"losses","maxJumps":"5"}',
     '{"maxJumps":-1}',
     '{"maxJumps":7}',
+    '{"characterId":"2"}',
   ])("takes the default for a stored %s", (stored) => {
     window.localStorage.setItem(KEY, stored);
 

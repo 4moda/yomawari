@@ -397,7 +397,7 @@ describe("AppPage", () => {
     expect(screen.queryByRole("button", { name: "Follow my location" })).toBeNull();
   });
 
-  it("shows everyone in the game at once, or the one that is picked", async () => {
+  it("watches everyone in the game, whoever the map follows", async () => {
     const added = (characterId: number, characterName: string, loginRequired = false) => ({
       characterId,
       characterName,
@@ -444,8 +444,6 @@ describe("AppPage", () => {
       expect(screen.getAllByTestId("pilot-marker")).toHaveLength(2);
     });
     expect(location.current.mock.calls.map(([id]) => id)).not.toContain(4);
-    // Nobody in particular to follow.
-    expect(screen.queryByRole("button", { name: "Follow my location" })).toBeNull();
     expect(
       screen.getByText(
         "Ansiblex Jita – Perimeter. Usable by Scout. " +
@@ -454,13 +452,20 @@ describe("AppPage", () => {
       ),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByLabelText(/^Characters: All characters/));
-    fireEvent.click(await screen.findByRole("button", { name: "Scout" }));
-    expect(screen.getAllByTestId("pilot-marker")).toHaveLength(1);
-    expect(screen.getByText("Scout is in Jita.")).toBeTruthy();
-    expect(screen.queryByText(/^Ansiblex/, { selector: "li" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Follow my location" })).toBeTruthy();
-    expect(localStorage.getItem("yomawari.shown-character")).toBe("2");
+    fireEvent.click(screen.getByRole("button", { name: "Following Some Pilot" }));
+    expect(screen.getByRole("button", { name: /^Resting/ }).textContent).toContain("offline");
+    fireEvent.click(screen.getByRole("button", { name: "Scout" }));
+    expect(screen.getByRole("button", { name: "Following Scout" })).toBeTruthy();
+    expect(localStorage.getItem("yomawari.follow-player")).toBe("2");
+    expect(screen.getAllByTestId("pilot-marker")).toHaveLength(2);
+
+    const whose = screen.getByRole<HTMLSelectElement>("combobox", { name: "Character" });
+    expect(whose.value).toBe("");
+    // No jumps from who is not in the game.
+    fireEvent.change(whose, { target: { value: "3" } });
+    expect(screen.getByText("Jumps need your character's location.")).toBeTruthy();
+    expect(screen.getAllByTestId("pilot-marker")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Following Scout" })).toBeTruthy();
   });
 
   it("marks a logged-in pilot's system and follows it, until switched off", async () => {

@@ -33,6 +33,7 @@ import { AlertsStoppedNotice } from "../molecules/alerts-stopped-notice.componen
 import { CommandNotices } from "../molecules/command-notices.component";
 import { FirstTimeGuide } from "../molecules/first-time-guide.component";
 import { IntelResumeBubble } from "../molecules/intel-resume-bubble.component";
+import { FollowPicker } from "../molecules/follow-picker.component";
 import { Notice } from "../molecules/notice.component";
 import { VolumeControl } from "../molecules/volume-control.component";
 import { MapSearch } from "../molecules/map-search.component";
@@ -112,7 +113,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     ownWindow: feedWindow,
     background: hiddenTimer,
   });
-  const { main, everyone, pilots, jumpBridges, linkedProblems } = characters;
+  const { main, several, pilots, jumpBridges, linkedProblems } = characters;
   const player = main.location;
   // What is wrong is marked in the header on the icon where it can be put right: the portrait for
   // what needs a new login, the settings for the rest.
@@ -144,7 +145,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   // Nothing can alert until a new login: then nothing is asked for behind the game, and there is
   // no sound to enable.
   const noAlerts =
-    player.status === "sessionEnded" || (player.status === "scopeMissing" && !characters.several);
+    player.status === "sessionEnded" || (player.status === "scopeMissing" && !several);
   const background = noAlerts ? null : hiddenTimer;
   const soundLocked = useSoundLocked(sound, soundOn && isLocated);
   const stopped = useAlertsStopped(
@@ -168,15 +169,15 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   );
   const mapReports = useMapReports(killReports, intel);
   const { reports, records, now, complete, contactsMissing, contactsLoading } = mapReports;
-  // Whether the map follows the character.
-  const [following, setFollowing] = useFollowPlayer();
+  // Whom the map follows: only that, everyone is watched all the same.
+  const [followedId, follow] = useFollowPlayer(characters.characters.map(({ id }) => id));
   // Here, not in the feed, so that they stay when it moves between the panel and its window.
   const [feedFilter, setFeedFilter] = useFeedFilter();
   // Whether the dock of the selected system is open: the user's picks open it, its button closes
   // it.
   const [dockOpen, setDockOpen] = useState(false);
   // The system menu's commands to the characters' games, and what came of them.
-  const game = useGameClient(characters.targets, characters.online, characters.refreshOnline);
+  const game = useGameClient(characters.characters, characters.online, characters.refreshOnline);
   // Who holds which system, for the dock: loaded while it is open, again when the login changes.
   const sovereignty = useSovereignty(dockOpen, characterId);
   const systemsById = useMemo(
@@ -207,6 +208,16 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
   const noGates =
     pilotDistances.length > 0 && pilotDistances.every((pilot) => pilot.distances.size === 1);
   const distances = noGates ? null : reachable;
+  // The feed's jumps: everyone's, or those of the one chosen there.
+  const feedCharacter = several
+    ? characters.characters.find(({ id }) => id === feedFilter.characterId)
+    : undefined;
+  const feedPilot = pilotDistances.find(({ characterId: id }) => id === feedCharacter?.id);
+  const feedNoGates = feedCharacter === undefined ? noGates : feedPilot?.distances.size === 1;
+  const feedLocating =
+    feedCharacter === undefined ? characters.pending : feedCharacter.status === "locating";
+  const feedDistances =
+    feedCharacter === undefined ? distances : feedNoGates ? null : (feedPilot?.distances ?? null);
   const alertJumps = settings?.alertJumps ?? ALERT_JUMPS_DEFAULT;
   // Also in J-space, where only the character's own system can be counted.
   const alerts = useEnemyAlerts(
@@ -290,7 +301,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
       alerts={alerts.alerts}
       systems={systemsById}
       distances={reachable}
-      nearTo={everyone ? (id) => pilotsWithin(pilotDistances, id, alertJumps) : undefined}
+      nearTo={several ? (id) => pilotsWithin(pilotDistances, id, alertJumps) : undefined}
       contactsMissing={contactsMissing}
       onOpen={openFromFeed}
       onDismiss={alerts.dismiss}
@@ -301,9 +312,10 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
     <ReportFeed
       reports={mapReports}
       systems={systemsById}
-      distances={characters.pending ? undefined : distances}
-      nearest={everyone ? nearest : undefined}
-      noGates={noGates}
+      distances={feedLocating ? undefined : feedDistances}
+      nearest={several && feedCharacter === undefined ? nearest : undefined}
+      noGates={feedNoGates}
+      characters={characters.characters}
       onOpen={openFromFeed}
       filter={feedFilter}
       onFilterChange={setFeedFilter}
@@ -334,8 +346,6 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
               loggingOut={auth.loggingOut}
               loginWarning={loginWarning}
               linkedWarnings={linkedWarnings}
-              shown={characters.shownId}
-              onShow={characters.show}
               onRemove={(id) => {
                 setNotice(null);
                 void auth.removeCharacter(id).then((ok) => {
@@ -435,12 +445,22 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                 />
               }
               menu={game.menu}
-              // Nobody to follow while all are shown: the map stays where it is.
-              {...(characters.player && { player: characters.player })}
+              player={several ? characters.places.get(followedId ?? 0) : player}
               pilots={pilots}
-              nearest={everyone ? nearest : undefined}
-              following={following}
-              onFollowingChange={setFollowing}
+              nearest={several ? nearest : undefined}
+              following={followedId !== null}
+              onFollowingChange={(on) => {
+                follow(on ? characterId : null);
+              }}
+              followPicker={
+                several ? (
+                  <FollowPicker
+                    characters={characters.characters}
+                    followedId={followedId}
+                    onFollow={follow}
+                  />
+                ) : undefined
+              }
               // Not while the Local log, read all the time, gives the location, nor without a login
               // that allows asking for it.
               onRefreshLocation={auth.loggingOut ? undefined : characters.refresh}
@@ -465,7 +485,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
                   contactsLoading={contactsLoading}
                   system={selectedSystem}
                   jumps={distances?.get(selectedSystem.id) ?? null}
-                  jumpsFrom={everyone ? nearest.get(selectedSystem.id)?.name : undefined}
+                  jumpsFrom={several ? nearest.get(selectedSystem.id)?.name : undefined}
                   sovereignty={held}
                   menu={game.menu}
                   onClose={() => {
@@ -505,11 +525,7 @@ export function AppPage({ pasteEnabled, auth, loginFailed, intelSessionKey }: Ap
         />
       </div>
       <div className={styles.commands}>
-        <CommandNotices
-          notices={game.notices}
-          several={characters.several}
-          onDismiss={game.dismiss}
-        />
+        <CommandNotices notices={game.notices} several={several} onDismiss={game.dismiss} />
       </div>
       {/* Outside the page, so that it also shows over the about page, which hides this one. */}
       {stopped.shown &&

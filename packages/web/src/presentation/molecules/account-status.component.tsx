@@ -8,7 +8,7 @@ import { ItemButton, ItemLink } from "../atoms/item-button.component";
 import { WarningBadge } from "../atoms/warning-badge.component";
 import { type AuthState, linkedCharacters } from "../hooks/use-auth.hook";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
-import { AccountMenu, CharacterEntry, EveryoneEntry } from "./account-menu.component";
+import { AccountMenu, CharacterEntry } from "./account-menu.component";
 import menu from "./account-menu.module.scss";
 import styles from "./account-status.module.scss";
 
@@ -22,9 +22,6 @@ interface AccountStatusProps {
   loginWarning?: string | null;
   /** The same for the added characters, by their ID. */
   linkedWarnings?: ReadonlyMap<number, string>;
-  /** Whom the map, the feed and the alerts are for; null for all characters. */
-  shown?: number | null;
-  onShow?: (characterId: number | null) => void;
   /** Takes an added character out of this browser. */
   onRemove?: (characterId: number) => void;
   /** What the settings put right: marks their icon. */
@@ -46,8 +43,6 @@ export function AccountStatus({
   onLogOut,
   loginWarning = null,
   linkedWarnings,
-  shown = null,
-  onShow,
   onRemove,
   settingsWarning = null,
   settingsBubble,
@@ -70,20 +65,6 @@ export function AccountStatus({
 
   const settingsLabel =
     settingsWarning === null ? t("auth.settings") : `${t("auth.settings")}: ${settingsWarning}`;
-  // One character leaves nothing to choose.
-  const pick = (characterId: number | null) =>
-    linked.length === 0
-      ? undefined
-      : () => {
-          onShow?.(characterId);
-          setOpen(false);
-          trigger.current?.focus();
-        };
-  const main = me?.session;
-  const characters = [
-    ...(main == null ? [] : [{ characterId: main.characterId, name: main.characterName }]),
-    ...linked.map(({ characterId, characterName }) => ({ characterId, name: characterName })),
-  ];
   const logOut = (
     <ItemButton
       ref={button}
@@ -112,31 +93,17 @@ export function AccountStatus({
             {settingsBubble}
           </div>
           <AccountMenu
-            shown={
-              characters.length === 1
-                ? (characters[0] ?? null)
-                : (characters.find(({ characterId }) => characterId === shown) ?? null)
-            }
+            main={{ characterId: me.session.characterId, name: me.session.characterName }}
             open={open}
             onOpenChange={setOpen}
             trigger={trigger}
             warning={loginWarning ?? [...(linkedWarnings?.values() ?? [])][0] ?? null}
             characters={
               <>
-                {linked.length > 0 && (
-                  <EveryoneEntry
-                    shown={shown === null}
-                    onShow={() => {
-                      pick(null)?.();
-                    }}
-                  />
-                )}
                 <CharacterEntry
                   characterId={me.session.characterId}
                   name={me.session.characterName}
                   loginWarning={loginWarning}
-                  shown={shown === me.session.characterId}
-                  onShow={pick(me.session.characterId)}
                 />
                 {linked.map(({ characterId, characterName }) => (
                   <CharacterEntry
@@ -145,8 +112,6 @@ export function AccountStatus({
                     name={characterName}
                     loginWarning={linkedWarnings?.get(characterId) ?? null}
                     loginHref={AUTH_ADD_PATH}
-                    shown={shown === characterId}
-                    onShow={pick(characterId)}
                     onRemove={() => {
                       onRemove?.(characterId);
                     }}
