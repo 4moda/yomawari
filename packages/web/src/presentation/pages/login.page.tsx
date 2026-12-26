@@ -5,6 +5,7 @@ import ssoButton from "../../assets/eve-sso-login-black-large.png";
 import { Heading } from "../atoms/heading.component";
 import { HomeLink } from "../atoms/home-link.component";
 import { StepList } from "../atoms/step-list.component";
+import { Loading } from "../atoms/loading.component";
 import { Text } from "../atoms/text.component";
 import type { AuthState } from "../hooks/use-auth.hook";
 import { loginStarted } from "../hooks/use-count-login.hook";
@@ -90,7 +91,7 @@ export function LoginPage({ state, loginFailed, dataDeleted, loginLink }: LoginP
         ) : (
           <>
             {messages}
-            {state.status === "loading" && <Text role="status">{t("auth.checkingSession")}</Text>}
+            {state.status === "loading" && <Loading label={t("auth.checkingSession")} />}
             {state.status === "error" && <Text role="status">{t("auth.sessionCheckFailed")}</Text>}
             {state.status === "ok" && <Text>{t("auth.notConfigured")}</Text>}
           </>

@@ -8,6 +8,15 @@
   min-height: 0;
 }
 
+// The map's place while it loads.
+.waiting {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  padding: var(--space-2);
+  text-align: center;
+}
+
 // The search and the MapControls.
 .buttons {
   position: absolute;
