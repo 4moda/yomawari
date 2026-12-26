@@ -18,6 +18,7 @@ import { Select } from "../atoms/field.component";
 import { Heading } from "../atoms/heading.component";
 import { IconButton } from "../atoms/icon-button.component";
 import { ItemButton } from "../atoms/item-button.component";
+import { Loading } from "../atoms/loading.component";
 import { Text } from "../atoms/text.component";
 import { VolumeSlider } from "../atoms/volume-slider.component";
 import { useAlertVolume } from "../hooks/use-alert-volume.hook";
@@ -342,7 +343,7 @@ function SettingsContent({
   if (state.status !== "ok") {
     return (
       <div className={styles.content}>
-        {state.status === "loading" && <Text>{t("settings.loading")}</Text>}
+        {state.status === "loading" && <Loading label={t("settings.loading")} />}
 
         {state.status === "unauthorized" && (
           <>

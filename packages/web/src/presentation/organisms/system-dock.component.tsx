@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Heading } from "../atoms/heading.component";
 import { IconButton } from "../atoms/icon-button.component";
+import { Loading } from "../atoms/loading.component";
 import { SecurityBadge } from "../atoms/security-badge.component";
 import { Text } from "../atoms/text.component";
 import { ZkillLink } from "../atoms/zkill-link.component";
@@ -124,14 +125,11 @@ export function SystemDock({
                   ))}
                 </dl>
               </div>
+            ) : stats.status === "loading" ? (
+              <Loading label={t("system.stats.loading")} />
             ) : (
-              <Text
-                as="span"
-                size="medium"
-                tone="muted"
-                role={stats.status === "failed" ? "alert" : undefined}
-              >
-                {t(`system.stats.${stats.status}`)}
+              <Text as="span" size="medium" tone="muted" role="alert">
+                {t("system.stats.failed")}
               </Text>
             )}
             {sites.map(([site, href]) => (
@@ -156,8 +154,10 @@ export function SystemDock({
       </div>
 
       <div className={styles.kills}>
-        {kills.status !== "ok" ? (
-          <Note alert={kills.status === "failed"}>{t(`system.kills.${kills.status}`)}</Note>
+        {kills.status === "loading" ? (
+          <Loading label={t("system.kills.loading")} rows={3} />
+        ) : kills.status === "failed" ? (
+          <Note alert>{t("system.kills.failed")}</Note>
         ) : (
           <>
             {/* Above the list: an old or incomplete list must not read as a quiet system. */}

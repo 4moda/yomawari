@@ -28,6 +28,7 @@ import { placeReports } from "../../domain/report-layout.service";
 import { ageMinutes, type KillRecord, newestEnemies, type Report } from "../../domain/report.value";
 import { LocationNote } from "../atoms/location-note.component";
 import { type Pilot, PilotMarker } from "../atoms/pilot-marker.component";
+import { Loading } from "../atoms/loading.component";
 import { Text } from "../atoms/text.component";
 import { TargetMarker, type TargetMarkerHandle } from "../atoms/target-marker.component";
 import { ReportCard } from "../molecules/report-card.component";
@@ -165,9 +166,9 @@ export function UniverseMap({ universe, ...props }: UniverseMapProps) {
 
   if (universe.status === "loading") {
     return (
-      <Text tone="muted" role="status">
-        {t("universe.loading")}
-      </Text>
+      <div className={styles.waiting}>
+        <Loading label={t("universe.loading")} hint={t("universe.loadingHint")} />
+      </div>
     );
   }
   if (universe.status === "error") {

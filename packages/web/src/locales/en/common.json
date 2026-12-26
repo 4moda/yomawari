@@ -82,6 +82,7 @@
     },
     "bridgeEvidenceDisclaimer": "Detection does not confirm travel access.",
     "loading": "Loading the universe map…",
+    "loadingHint": "Once it is here, click a system or search for one to see its kills.",
     "failed": "Could not load the universe map. Reload the page to try again."
   },
   "report": {

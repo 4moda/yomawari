@@ -7,6 +7,7 @@ import { ageMinutes } from "../../domain/report.value";
 import type { Reports } from "../hooks/use-kill-reports.hook";
 import { Heading } from "../atoms/heading.component";
 import { IconButton } from "../atoms/icon-button.component";
+import { Loading } from "../atoms/loading.component";
 import { Text } from "../atoms/text.component";
 import { ReportFeedControls } from "../molecules/report-feed-controls.component";
 import { ReportFeedRow } from "../molecules/report-feed-row.component";
@@ -127,6 +128,7 @@ export const ReportFeed = memo(function ReportFeed({
   const isKnown = (id: number) => systems?.has(id) === true;
   const waiting =
     distances === undefined && (filter.maxJumps !== null || filter.sort === "nearest");
+  const loading = (!loaded || waiting) && blockedUntil === null && !failed;
   const entries = waiting ? [] : feedEntries(reports, records, isKnown, distances ?? null, filter);
   // All that could be listed: the systems with a kill or intel.
   const everything = { ...filter, kind: "all" as const };
@@ -156,7 +158,6 @@ export const ReportFeed = memo(function ReportFeed({
       </div>
       <ReportFeedControls filter={filter} onChange={onFilterChange} located={distances !== null} />
       {blockedUntil !== null && note(t("feed.blocked", { time: clockTime(blockedUntil) }), true)}
-      {(!loaded || waiting) && blockedUntil === null && !failed && note(t("feed.loading"))}
       {loadFailed && note(t("feed.failed"), true)}
       {staleSince !== null &&
         blockedUntil === null &&
@@ -186,8 +187,10 @@ export const ReportFeed = memo(function ReportFeed({
         )}
       {distances === null && note(t(noGates ? "feed.noGates" : "feed.noLocation"))}
       {entries.length < total && note(t("feed.showing", { shown: entries.length, total }))}
-      {systems === null ? (
-        note(t("feed.noUniverse"))
+      {loading ? (
+        <Loading label={t("feed.loading")} rows={4} />
+      ) : systems === null ? (
+        <Loading label={t("feed.noUniverse")} />
       ) : (
         <div className={styles.body}>
           {entries.length > 0 ? (

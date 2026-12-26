@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next";
 import type { AuthApi } from "../../application/auth-api.port";
 import { ItemButton } from "../atoms/item-button.component";
+import { Loading } from "../atoms/loading.component";
 import { Text } from "../atoms/text.component";
 import { AccountMenu, CharacterEntry } from "./account-menu.component";
 import styles from "./account-menu.module.scss";
@@ -208,11 +209,7 @@ export function AccountRoster({
         </>
       }
     >
-      {roster === "loading" && (
-        <Text role="status" tone="muted">
-          {t("auth.loadingCharacters")}
-        </Text>
-      )}
+      {roster === "loading" && <Loading label={t("auth.loadingCharacters")} rows={1} />}
       {roster === "failed" && (
         <Text role="status" tone="muted">
           {t("auth.rosterUnavailable")}
