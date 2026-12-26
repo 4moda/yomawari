@@ -75,7 +75,7 @@ function setup(now: () => Date = during) {
     sessionMap,
     settingsMap,
     controller: new SettingsController(
-      new SessionUseCase(sessionRepo, secrets, null, null, now),
+      new SessionUseCase(sessionRepo, secrets, null, null, null, now),
       new SettingsUseCase(settingsRepo),
     ),
   };

@@ -42,6 +42,10 @@ import {
 import { EVE_SSO_TOKEN, type EveSso } from "../application/identity/eve-sso.port";
 import { CHARACTER_OWNER_REPOSITORY_TOKEN } from "../application/identity/character-owner-repository.port";
 import { ConfirmCharacterOwnerUseCase } from "../application/identity/confirm-character-owner.usecase";
+import {
+  LINKED_CHARACTERS_USECASE_TOKEN,
+  LinkedCharactersUseCase,
+} from "../application/identity/linked-characters.usecase";
 import { LOGIN_USECASE_TOKEN, LoginUseCase } from "../application/identity/login.usecase";
 import { OWNED_DATA_LIFETIME_TOKEN } from "../application/identity/owned-data-lifetime.port";
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
@@ -156,9 +160,11 @@ export function registerCore(container: Container, inputs: CoreInputs): void {
         c.resolve(OWNED_DATA_LIFETIME_TOKEN),
         owners &&
           new ConfirmCharacterOwnerUseCase(owners, c.resolve(DELETE_SAVED_DATA_USECASE_TOKEN)),
+        c.resolve(LINKED_CHARACTERS_USECASE_TOKEN),
       );
     },
   });
+  container.register(LINKED_CHARACTERS_USECASE_TOKEN, { useClass: LinkedCharactersUseCase });
   container.register(SESSION_USECASE_TOKEN, { useClass: SessionUseCase });
   container.register(SETTINGS_USECASE_TOKEN, { useClass: SettingsUseCase });
   container.register(AUTH_CONTROLLER_TOKEN, { useClass: AuthController });

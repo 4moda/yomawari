@@ -1,5 +1,9 @@
 /** EVE SSO login (ADR 0010): sends the browser to CCP. */
 export const AUTH_LOGIN_PATH = "/api/auth/login";
+/** On the login path: adds a character to the session the browser has (ADR 0034). */
+export const AUTH_ADD_QUERY = { name: "add", value: "1" } as const;
+/** DELETE: takes an added character out of this browser. */
+export const AUTH_LINKED_CHARACTER_PATH = "/api/v1/sessions/current/characters/:characterId";
 /** Where CCP sends the browser back; registered with CCP as the callback URL. */
 export const AUTH_CALLBACK_PATH = "/api/auth/callback";
 /** DELETE: ends the session. */
@@ -24,6 +28,16 @@ export interface AuthSession {
   readonly expiresAt: string;
 }
 
+/** A character added to the browser next to the one it logged in with (ADR 0034). */
+export interface AuthLinkedCharacter {
+  readonly characterId: number;
+  readonly characterName: string;
+  /** Empty when `loginRequired`. */
+  readonly scopes: readonly string[];
+  /** Its own login has ended; adding the character again renews it. */
+  readonly loginRequired: boolean;
+}
+
 /** The server binds the ticket and the connection to the session (login, expiry and scopes). */
 export interface EventStream {
   readonly url: string;
@@ -44,5 +58,7 @@ export interface AuthMeResponse {
    * by a server that cannot record it (an older one): then nobody is asked.
    */
   readonly acceptedTermsVersion?: string | null;
+  /** In the order they were added. Left out without a session, and by an older server. */
+  readonly linkedCharacters?: readonly AuthLinkedCharacter[];
   readonly eventStream?: EventStream | null;
 }

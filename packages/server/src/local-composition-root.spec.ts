@@ -1,11 +1,15 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  AUTH_ADD_QUERY,
   AUTH_CALLBACK_PATH,
+  AUTH_LINKED_CHARACTER_PATH,
   AUTH_LOGIN_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
 } from "@yomawari/shared/auth";
+import { JUMP_BRIDGES_PATH } from "@yomawari/shared/jump-bridges";
+import { SETTINGS_PATH } from "@yomawari/shared/settings";
 import { toCharacterId } from "@yomawari/shared/domain/shared-kernel/character-id.value";
 import type { EveSso } from "./application/identity/eve-sso.port";
 import { createApiContainer } from "./composition-root";
@@ -31,12 +35,13 @@ function setup() {
       state: "state1",
       codeVerifier: "fake-verifier",
     }),
-    exchangeCode: () =>
+    // The code is the character ID.
+    exchangeCode: (code) =>
       Promise.resolve({
-        characterId: toCharacterId(101),
-        characterName: "alpha",
+        characterId: toCharacterId(Number(code)),
+        characterName: `Pilot ${code}`,
         scopes: [],
-        refreshToken: "fake-refresh-101",
+        refreshToken: `fake-refresh-${code}`,
       }),
     refresh: () => Promise.reject(new Error("Not used")),
     revoke,
@@ -80,14 +85,75 @@ type App = ReturnType<typeof setup>["app"];
 
 async function login(app: App): Promise<string> {
   const start = await app.request(AUTH_LOGIN_PATH);
-  const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=alpha&state=state1`, {
+  const callback = await app.request(`${AUTH_CALLBACK_PATH}?code=101&state=state1`, {
     headers: { Cookie: cookie(start, "yomawari_login") },
   });
   expect(callback.status).toBe(302);
   return cookie(callback, "yomawari_session");
 }
 
+/** Adds a character to the browser with the session cookie, as the menu's link does. */
+async function add(app: App, session: string, characterId: number): Promise<Response> {
+  const start = await app.request(
+    `${AUTH_LOGIN_PATH}?${AUTH_ADD_QUERY.name}=${AUTH_ADD_QUERY.value}`,
+  );
+  return app.request(`${AUTH_CALLBACK_PATH}?code=${String(characterId)}&state=state1`, {
+    headers: { Cookie: `${cookie(start, "yomawari_login")}; ${session}` },
+  });
+}
+
+const pathOf = (template: string, characterId: number) =>
+  template.replace(":characterId", String(characterId));
+
 describe("normal local app", () => {
+  it("adds a character, acts as it, and takes it out again", async () => {
+    const { app, revoke } = setup();
+    const session = await login(app);
+    const headers = { Cookie: session, Origin: WEB };
+    const status = async (path: string, characterId: number) =>
+      (await app.request(pathOf(path, characterId), { headers })).status;
+    expect(await status(JUMP_BRIDGES_PATH, 102)).toBe(403);
+
+    const added = await add(app, session, 102);
+    expect(added.headers.get("location")).toBe(`${WEB}/`);
+    // The browser keeps the session it has.
+    expect(added.headers.getSetCookie().join()).not.toContain("yomawari_session=");
+    const me = await app.request(AUTH_ME_PATH, { headers });
+    expect(await me.json()).toMatchObject({
+      session: { characterId: 101 },
+      linkedCharacters: [
+        { characterId: 102, characterName: "Pilot 102", scopes: [], loginRequired: false },
+      ],
+    });
+    expect(await status(JUMP_BRIDGES_PATH, 101)).toBe(200);
+    expect(await status(JUMP_BRIDGES_PATH, 102)).toBe(200);
+    expect(await status(JUMP_BRIDGES_PATH, 103)).toBe(403);
+    // The settings are the main character's, for everyone.
+    expect(await status(SETTINGS_PATH, 101)).toBe(200);
+    expect(await status(SETTINGS_PATH, 102)).toBe(403);
+
+    const remove = (id: string, init: RequestInit = {}) =>
+      app.request(AUTH_LINKED_CHARACTER_PATH.replace(":characterId", id), {
+        method: "DELETE",
+        headers,
+        ...init,
+      });
+    const elsewhere = { Cookie: session, Origin: "https://other.example.test" };
+    expect((await remove("102", { headers: elsewhere })).status).toBe(403);
+    expect((await remove("102", { headers: { Origin: WEB } })).status).toBe(401);
+    expect((await remove("x")).status).toBe(400);
+    expect((await remove("102")).status).toBe(204);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("fake-refresh-102");
+    expect(await status(JUMP_BRIDGES_PATH, 102)).toBe(403);
+  });
+
+  it("adds nothing without a session", async () => {
+    const { app } = setup();
+    const failed = await add(app, "none=1", 102);
+    expect(failed.headers.get("location")).toBe(`${WEB}/?login=failed`);
+    expect(failed.headers.getSetCookie().join()).not.toContain("yomawari_session=");
+  });
+
   it("logs in and answers who is logged in", async () => {
     const { app } = setup();
     const session = await login(app);

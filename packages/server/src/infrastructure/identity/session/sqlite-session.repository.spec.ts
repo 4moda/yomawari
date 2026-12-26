@@ -351,6 +351,7 @@ describe.each<[string, () => SessionRepository]>([
         { newSecret: () => "unused", idOf: () => id },
         makeSso(() => Promise.reject(new Error("not used"))),
         null, // Simulates logout arriving on another instance without local evict().
+        null,
         now,
       );
 

@@ -9,6 +9,8 @@ import {
   REFRESH_TOKEN_PROTECTOR_TOKEN,
   type RefreshTokenProtector,
 } from "../application/identity/refresh-token-protector.port";
+import { LINKED_SESSION_REPOSITORY_TOKEN } from "../application/identity/linked-session-repository.port";
+import { SqliteLinkedSessionRepository } from "../infrastructure/identity/session/sqlite-linked-session.repository";
 import { SESSION_REPOSITORY_TOKEN } from "../application/identity/session-repository.port";
 import { CHARACTER_OWNER_REPOSITORY_TOKEN } from "../application/identity/character-owner-repository.port";
 import { OWNED_DATA_LIFETIME_TOKEN } from "../application/identity/owned-data-lifetime.port";
@@ -43,6 +45,7 @@ export function registerSqliteStorage(
       : { useValue: tokenProtector },
   );
   container.register(SESSION_REPOSITORY_TOKEN, { useClass: SqliteSessionRepository });
+  container.register(LINKED_SESSION_REPOSITORY_TOKEN, { useClass: SqliteLinkedSessionRepository });
   container.register(SETTINGS_REPOSITORY_TOKEN, { useClass: SqliteSettingsRepository });
   container.register(OWNED_DATA_LIFETIME_TOKEN, { useValue: null });
   container.register(CHARACTER_OWNER_REPOSITORY_TOKEN, { useValue: null });

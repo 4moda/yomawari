@@ -82,6 +82,11 @@ paths:
     get:
       summary: Browser navigation to EVE SSO. Not a resource and not versioned
       security: []
+      parameters:
+        - name: add
+          in: query
+          description: "1: the character joins the session the browser has, instead of replacing it (ADR 0034)"
+          schema: { enum: ["1"] }
       responses:
         "302": { description: "To CCP, with the login cookie" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -116,6 +121,15 @@ paths:
       security: []
       responses:
         "204": { description: Ended }
+  /api/v1/sessions/current/characters/{characterId}:
+    delete:
+      summary: Take an added character out of this browser and revoke its login. What is saved for it stays. 204 also for a character that was not added
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+      responses:
+        "204": { description: Removed }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
   /api/v1/characters:
     get:
       summary: PilotProfiles by name (for Intel lookup). Unknown names are left out
@@ -453,10 +467,25 @@ components:
           type: string
           nullable: true
           description: The terms version the character accepted last, null for none. Left out without a session
+        linkedCharacters:
+          type: array
+          description: The characters added to this browser (ADR 0034), in the order they were added. Left out without a session
+          maxItems: 19
+          items: { $ref: "#/components/schemas/LinkedCharacter" }
         eventStream:
           allOf:
             - { $ref: "#/components/schemas/EventStream" }
           nullable: true
+    LinkedCharacter:
+      x-group: concept
+      description: A character added next to the session's own. loginRequired when its own login has ended; scopes is empty then
+      type: object
+      required: [characterId, characterName, scopes, loginRequired]
+      properties:
+        characterId: { type: integer }
+        characterName: { type: string }
+        scopes: { type: array, items: { type: string } }
+        loginRequired: { type: boolean }
     EventStream:
       x-group: concept
       description: Connection URL for the WebSocket event stream (expiresAt limits time to connect, not connection life). The ticket and connection are bound to the session (login, expiry and scopes). Added in R9

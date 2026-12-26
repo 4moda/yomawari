@@ -3,6 +3,7 @@ import { createToken } from "../../di/token";
 import { ownerIdForCharacter } from "@yomawari/shared/domain/shared-kernel/owner-id.value";
 import {
   InvalidSessionError,
+  isSessionActive,
   startSession,
   type Session,
 } from "@yomawari/shared/domain/identity/session.entity";
@@ -15,6 +16,7 @@ import {
   type SsoLogin,
   type SsoLoginStart,
 } from "./eve-sso.port";
+import type { LinkedCharactersUseCase } from "./linked-characters.usecase";
 import type { OwnedDataLifetime } from "./owned-data-lifetime.port";
 import type { SessionRepository } from "./session-repository.port";
 import type { SessionSecrets } from "./session-secrets.port";
@@ -23,6 +25,8 @@ import type { SessionSecrets } from "./session-secrets.port";
 export interface PendingLogin {
   readonly state: string;
   readonly codeVerifier: string;
+  /** The login adds a character to the browser's session, and does not replace it (ADR 0034). */
+  readonly add: boolean;
 }
 
 export interface FinishLoginInput {
@@ -45,10 +49,14 @@ export type FinishLoginFailureReason =
   | "invalid_grant"
   | "code_exchange_failed"
   | "invalid_session"
-  | "owner_check_failed";
+  | "owner_check_failed"
+  | "no_session_to_add_to"
+  | "too_many_characters";
 
 export type FinishLoginResult =
   | { readonly kind: "loggedIn"; readonly secret: string; readonly session: Session }
+  /** The browser keeps its session cookie. */
+  | { readonly kind: "added"; readonly session: Session }
   /** Fixed diagnostic reason code for the server log only. */
   | { readonly kind: "failed"; readonly reason: FinishLoginFailureReason };
 
@@ -61,6 +69,7 @@ export class LoginUseCase {
     private readonly esiTokens: Pick<EsiTokenUseCase, "evict"> | null = null,
     private readonly ownedData: OwnedDataLifetime | null = null,
     private readonly owner: Pick<ConfirmCharacterOwnerUseCase, "confirm"> | null = null,
+    private readonly linked: Pick<LinkedCharactersUseCase, "add" | "carryOver"> | null = null,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -98,12 +107,29 @@ export class LoginUseCase {
       // A previous owner's data may still be there: no session until it is gone.
       return failed("owner_check_failed");
     }
-    if (oldSecret !== null) {
-      const oldId = this.secrets.idOf(oldSecret);
+    const oldId = oldSecret === null ? null : this.secrets.idOf(oldSecret);
+    if (input.pending?.add === true && this.linked !== null) {
+      const main = oldId === null ? null : await this.sessions.getMetadata(oldId);
+      if (main === null || !isSessionActive(main, this.now()))
+        return failed("no_session_to_add_to");
+      // The main character itself: an ordinary new login of it.
+      if (main.characterId !== session.characterId) {
+        if (!(await this.linked.add(main, session))) return failed("too_many_characters");
+        await this.extendOwnedData(session);
+        return { kind: "added", session };
+      }
+    }
+    if (oldId !== null) {
+      await this.linked?.carryOver(oldId, session);
       this.esiTokens?.evict(oldId);
       await this.sessions.delete(oldId);
     }
     await this.sessions.put(session);
+    await this.extendOwnedData(session);
+    return { kind: "loggedIn", secret, session };
+  }
+
+  private async extendOwnedData(session: Session): Promise<void> {
     try {
       // Each session ends after 30 days, so whoever uses the app logs in at least that often.
       await this.ownedData?.extend(ownerIdForCharacter(session.characterId));
@@ -111,7 +137,6 @@ export class LoginUseCase {
       // The next login tries again, long before the data expires.
       log.warn({ event: "owned_data_extend_failed" });
     }
-    return { kind: "loggedIn", secret, session };
   }
 }
 

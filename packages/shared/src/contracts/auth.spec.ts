@@ -1,7 +1,9 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
+  AUTH_ADD_QUERY,
   AUTH_CALLBACK_PATH,
   AUTH_FAILED_QUERY,
+  AUTH_LINKED_CHARACTER_PATH,
   AUTH_LOGIN_PATH,
   AUTH_LOGOUT_PATH,
   AUTH_ME_PATH,
@@ -25,13 +27,26 @@ describe("AUTH_FAILED_QUERY", () => {
   });
 });
 
+describe("adding a character", () => {
+  it("is a login with add=1, and a path per added character", () => {
+    expect(AUTH_ADD_QUERY).toEqual({ name: "add", value: "1" });
+    expect(AUTH_LINKED_CHARACTER_PATH).toBe("/api/v1/sessions/current/characters/:characterId");
+  });
+});
+
 describe("AuthMeResponse", () => {
-  it("has loginAvailable, the session or null, and an optional event stream", () => {
+  it("has loginAvailable, the session or null, its added characters, and an optional event stream", () => {
     expectTypeOf<AuthMeResponse>().toEqualTypeOf<{
       readonly loginAvailable: boolean;
       readonly analyticsMeasurementId?: string;
       readonly adUnit?: string;
       readonly acceptedTermsVersion?: string | null;
+      readonly linkedCharacters?: readonly {
+        readonly characterId: number;
+        readonly characterName: string;
+        readonly scopes: readonly string[];
+        readonly loginRequired: boolean;
+      }[];
       readonly eventStream?: {
         readonly url: string;
         readonly expiresAt: string;
