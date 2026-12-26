@@ -1,4 +1,4 @@
-import { AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
+import { AUTH_ADD_PATH, AUTH_LOGIN_PATH } from "@yomawari/shared/auth";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { CommandNotice } from "../hooks/use-game-client.hook";
@@ -9,14 +9,18 @@ export const DONE_NOTICE_MS = 5_000;
 
 interface CommandNoticesProps {
   notices: readonly CommandNotice[];
+  /** Several characters are logged in: a new login of one must keep the others. */
+  several?: boolean;
   onDismiss: (serial: number) => void;
 }
 
 function CommandNoticeLine({
   notice,
+  several,
   onDismiss,
 }: {
   notice: CommandNotice;
+  several: boolean;
   onDismiss: CommandNoticesProps["onDismiss"];
 }) {
   const { t } = useTranslation();
@@ -51,7 +55,9 @@ function CommandNoticeLine({
       {logInAgain && (
         <>
           {" "}
-          <a href={AUTH_LOGIN_PATH}>{t("location.logInAgain")}</a>
+          <a href={several && outcome === "scopeMissing" ? AUTH_ADD_PATH : AUTH_LOGIN_PATH}>
+            {t("location.logInAgain")}
+          </a>
         </>
       )}
     </Notice>
@@ -59,8 +65,13 @@ function CommandNoticeLine({
 }
 
 /** What came of the system menu's commands, one line per character. */
-export function CommandNotices({ notices, onDismiss }: CommandNoticesProps) {
+export function CommandNotices({ notices, several = false, onDismiss }: CommandNoticesProps) {
   return notices.map((notice) => (
-    <CommandNoticeLine key={notice.serial} notice={notice} onDismiss={onDismiss} />
+    <CommandNoticeLine
+      key={notice.serial}
+      notice={notice}
+      several={several}
+      onDismiss={onDismiss}
+    />
   ));
 }

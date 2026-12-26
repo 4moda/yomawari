@@ -183,6 +183,7 @@ describe("usePlayerLocation", () => {
       "scopeMissing",
     ],
     ["no session", { kind: "error", code: "unauthorized" }, "sessionEnded"],
+    ["another character's session", { kind: "error", code: "forbidden" }, "sessionEnded"],
   ])("stops asking after %s", async (_, answer, status) => {
     const api = fakeApi(answer);
     const { result } = show(api);

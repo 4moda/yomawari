@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { AuthMeResponse, AuthSession } from "@yomawari/shared/auth";
+import type { AuthLinkedCharacter, AuthMeResponse, AuthSession } from "@yomawari/shared/auth";
 import { TERMS_VERSION } from "@yomawari/shared/terms";
 import type { AuthApi } from "../../application/auth-api.port";
 import { useAnalytics } from "../providers/analytics.provider";
@@ -21,6 +21,8 @@ export interface Auth {
   readonly loggingOut: boolean;
   /** Resolves to whether the server ended the session. */
   readonly logOut: () => Promise<boolean>;
+  /** Takes an added character out of this browser. Resolves to whether the server did. */
+  readonly removeCharacter: (characterId: number) => Promise<boolean>;
   /** Resolves to whether the server recorded that the current terms were accepted. */
   readonly acceptTerms: () => Promise<boolean>;
   /** Resolves to whether the server deleted everything it keeps for the pilot, the login included. */
@@ -39,6 +41,13 @@ export function activeSession(state: AuthState): AuthSession | null {
   const accepted = state.value.acceptedTermsVersion;
   const asked = accepted !== undefined && accepted !== TERMS_VERSION;
   return asked ? null : loginSession(state);
+}
+
+const NO_CHARACTERS: readonly AuthLinkedCharacter[] = [];
+
+/** The characters added to the login (ADR 0034). */
+export function linkedCharacters(state: AuthState): readonly AuthLinkedCharacter[] {
+  return (state.status === "ok" && state.value.linkedCharacters) || NO_CHARACTERS;
 }
 
 export function sessionKey(session: AuthSession): string {
@@ -129,6 +138,28 @@ export function useAuthState(api: AuthApi): Auth {
     return true;
   }, [api, session]);
 
+  const removeCharacter = useCallback(
+    async (characterId: number) => {
+      const result = await api.removeCharacter?.(characterId).catch(() => null);
+      if (result?.kind !== "ok") return false;
+      setState((current) =>
+        current.status === "ok" && current.value.linkedCharacters
+          ? {
+              status: "ok",
+              value: {
+                ...current.value,
+                linkedCharacters: current.value.linkedCharacters.filter(
+                  (character) => character.characterId !== characterId,
+                ),
+              },
+            }
+          : current,
+      );
+      return true;
+    },
+    [api],
+  );
+
   const acceptTerms = useCallback(async () => {
     if (session === null) return false;
     const result = await api.acceptTerms?.(session.characterId, TERMS_VERSION).catch(() => null);
@@ -145,6 +176,7 @@ export function useAuthState(api: AuthApi): Auth {
     state,
     loggingOut: session !== null && loggingOutFor === session,
     logOut,
+    removeCharacter,
     acceptTerms,
     deleteSavedData,
   };

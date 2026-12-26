@@ -2,10 +2,12 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RecentKillsResponse } from "@yomawari/shared/activity";
+import type { AuthMeResponse } from "@yomawari/shared/auth";
 import type { UniverseFile } from "@yomawari/shared/universe";
 import type { ActivityApi } from "../../application/activity-api.port";
 import type { AuthApi } from "../../application/auth-api.port";
 import type { DiplomacyApi } from "../../application/diplomacy-api.port";
+import type { GameClientApi } from "../../application/game-client-api.port";
 import type { IntelApi } from "../../application/intel-api.port";
 import type { JumpBridgesApi } from "../../application/jump-bridges-api.port";
 import type { LocationApi } from "../../application/location-api.port";
@@ -90,7 +92,7 @@ const pilot = {
 };
 
 /** Logged out by default; `me` gives the answers in turn (the last one again after that). */
-function fakeAuth(...answers: (typeof loggedOut | typeof pilot)[]) {
+function fakeAuth(...answers: AuthMeResponse[]) {
   let call = 0;
   return {
     me: vi.fn<AuthApi["me"]>(() => {
@@ -212,7 +214,7 @@ function fakeSettings(): SettingsApi {
 }
 
 // No command is picked here.
-const noGame = {
+const noGame: GameClientApi = {
   online: () => Promise.resolve({ kind: "ok" as const, value: { online: null } }),
   setWaypoint: () => Promise.reject(new Error("not used")),
   showInformation: () => Promise.reject(new Error("not used")),
@@ -283,12 +285,13 @@ function show(
   diplomacy: DiplomacyApi = fakeDiplomacy(),
   activity: ActivityApi = fakeActivity(),
   location: LocationApi = fakeLocation(),
+  game: GameClientApi = noGame,
 ) {
   render(<TestAppPage />, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nProvider>
         <AnalyticsProvider analytics={analytics}>
-          <GameClientApiProvider api={noGame}>
+          <GameClientApiProvider api={game}>
             <AuthApiProvider api={auth}>
               <SettingsApiProvider api={fakeSettings()}>
                 <JumpBridgesApiProvider api={jumpBridges}>
@@ -392,6 +395,72 @@ describe("AppPage", () => {
 
     expect(location.current).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Follow my location" })).toBeNull();
+  });
+
+  it("shows everyone in the game at once, or the one that is picked", async () => {
+    const added = (characterId: number, characterName: string, loginRequired = false) => ({
+      characterId,
+      characterName,
+      scopes: [],
+      loginRequired,
+    });
+    const linkedCharacters = [added(2, "Scout"), added(3, "Resting"), added(4, "Logged Out", true)];
+    const systems = new Map([
+      [91000001, 30000144],
+      [2, 30000142],
+      [3, 30000142],
+    ]);
+    const location = {
+      current: vi.fn<LocationApi["current"]>((id) =>
+        Promise.resolve({ kind: "ok", value: { systemId: systems.get(id) ?? 0 } }),
+      ),
+    };
+    const bridges = {
+      get: vi.fn<JumpBridgesApi["get"]>((id) =>
+        Promise.resolve({
+          kind: "ok",
+          value: {
+            bridges: id === 2 ? [{ from: 30000142, to: 30000144, kind: "jumpBridge" }] : [],
+          },
+        }),
+      ),
+    };
+    show(
+      universeWithJita,
+      fakeAuth({ ...pilot, linkedCharacters }),
+      bridges,
+      fakeDiplomacy(),
+      fakeActivity(),
+      location,
+      {
+        ...noGame,
+        online: (id) => Promise.resolve({ kind: "ok", value: { online: id !== 3 } }),
+      },
+    );
+
+    expect(await screen.findByText("Scout is in Jita.")).toBeTruthy();
+    expect(screen.getByText("Some Pilot is in Perimeter.")).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getAllByTestId("pilot-marker")).toHaveLength(2);
+    });
+    expect(location.current.mock.calls.map(([id]) => id)).not.toContain(4);
+    // Nobody in particular to follow.
+    expect(screen.queryByRole("button", { name: "Follow my location" })).toBeNull();
+    expect(
+      screen.getByText(
+        "Ansiblex Jita – Perimeter. Usable by Scout. " +
+          "Not by Some Pilot and Resting. Not checked for Logged Out.",
+        { selector: "li" },
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText(/^Characters: All characters/));
+    fireEvent.click(await screen.findByRole("button", { name: "Scout" }));
+    expect(screen.getAllByTestId("pilot-marker")).toHaveLength(1);
+    expect(screen.getByText("Scout is in Jita.")).toBeTruthy();
+    expect(screen.queryByText(/^Ansiblex/, { selector: "li" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Follow my location" })).toBeTruthy();
+    expect(localStorage.getItem("yomawari.shown-character")).toBe("2");
   });
 
   it("marks a logged-in pilot's system and follows it, until switched off", async () => {

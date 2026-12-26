@@ -30,6 +30,8 @@ interface SystemDockProps {
   system: SelectedSystem;
   /** Jumps from where the character is; null when that cannot be counted. */
   jumps: number | null;
+  /** Whom the jumps are counted from, when that is not plain. */
+  jumpsFrom?: string | undefined;
   /** Who holds the system, seen from the character; null when nobody does or it is not known. */
   sovereignty: DiplomacyRelation | "claimed" | null;
   /** Without a login no one is a friend, which the note says in other words. */
@@ -57,6 +59,7 @@ export function SystemDock({
   liveKills,
   clockOffset = 0,
   jumps,
+  jumpsFrom,
   sovereignty,
   loggedIn,
   contactsLoading = false,
@@ -89,7 +92,13 @@ export function SystemDock({
               </Heading>
             </SystemMenu>
             {system.regionName !== null && <span>{system.regionName}</span>}
-            {jumps !== null && <span>{t("report.jumps", { count: jumps })}</span>}
+            {jumps !== null && (
+              <span>
+                {jumpsFrom === undefined
+                  ? t("report.jumps", { count: jumps })
+                  : t("report.jumpsFrom", { count: jumps, name: jumpsFrom })}
+              </span>
+            )}
             {sovereignty !== null && (
               <span>
                 {t(`system.sovereignty.${sovereignty}`)}

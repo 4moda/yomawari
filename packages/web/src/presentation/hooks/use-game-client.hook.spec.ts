@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GameClientApi } from "../../application/game-client-api.port";
 import { GameClientApiProvider } from "../providers/game-client-api.provider";
 import { useGameClient } from "./use-game-client.hook";
+import type { OnlineState } from "./use-online.hook";
 import type { Analytics } from "../../application/analytics.port";
 import { AnalyticsProvider } from "../providers/analytics.provider";
 
@@ -42,8 +43,11 @@ const analytics: Analytics = {
   subscribe: () => () => undefined,
 };
 
-function renderClient(api: GameClientApi, character: typeof pilot | null = pilot) {
-  return renderHook(() => useGameClient(character), {
+const NOT_ASKED: ReadonlyMap<number, OnlineState> = new Map();
+const refresh = vi.fn();
+
+function renderClient(api: GameClientApi, characters = [pilot], online = NOT_ASKED) {
+  return renderHook(() => useGameClient(characters, online, refresh), {
     wrapper: ({ children }: { children: ReactNode }) =>
       createElement(AnalyticsProvider, {
         analytics,
@@ -57,30 +61,22 @@ afterEach(() => {
 });
 
 describe("useGameClient", () => {
-  it("has nobody to send to while logged out, and asks nothing", () => {
-    const api = fakeApi();
-    const { result } = renderClient(api, null);
-
-    act(() => {
-      result.current.menu.refresh();
-    });
-
-    expect(result.current.menu.characters).toEqual([]);
-    expect(api.online).not.toHaveBeenCalled();
+  it("has nobody to send to while logged out", () => {
+    expect(renderClient(fakeApi(), []).result.current.menu.characters).toEqual([]);
   });
 
-  it("learns whether the character is online when asked, and sends nothing by itself", async () => {
+  it("lists every character with whether it is online, and sends nothing by itself", () => {
     const api = fakeApi();
-    const { result } = renderClient(api);
-    expect(result.current.menu.characters).toEqual([{ ...pilot, online: null }]);
-
-    act(() => {
-      result.current.menu.refresh();
-    });
-
-    await waitFor(() => {
-      expect(result.current.menu.characters).toEqual([{ ...pilot, online: false }]);
-    });
+    const second = { id: 90000002, name: "Second Pilot" };
+    const online = new Map([[second.id, { online: false, askedAt: 0 }]]);
+    const { menu } = renderClient(api, [pilot, second], online).result.current;
+    expect(menu.characters).toEqual([
+      { ...pilot, online: null },
+      { ...second, online: false },
+    ]);
+    menu.refresh();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(api.online).not.toHaveBeenCalled();
     expect(api.setWaypoint).not.toHaveBeenCalled();
     expect(api.showInformation).not.toHaveBeenCalled();
   });

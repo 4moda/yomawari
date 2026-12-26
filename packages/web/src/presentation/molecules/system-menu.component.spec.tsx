@@ -98,6 +98,16 @@ describe("SystemMenu", () => {
     expect(actions.copyName).toHaveBeenCalledExactlyOnceWith(system);
   });
 
+  it("asks whose game shows the information when there are several", () => {
+    const scout: MenuCharacter = { id: 90000002, name: "Scout", online: null };
+    const actions = open([pilot, scout]);
+    fireEvent.click(item(/Show info/));
+    expect(actions.send).not.toHaveBeenCalled();
+    openSubmenu(/Show info/);
+    fireEvent.click(item(/Scout/));
+    expect(actions.send).toHaveBeenCalledExactlyOnceWith("information", scout, system);
+  });
+
   it("dims an offline character, who cannot be picked", () => {
     const actions = open([{ ...pilot, online: false }]);
 

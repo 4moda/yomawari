@@ -2,6 +2,7 @@ import type { UniverseSystem } from "@yomawari/shared/universe";
 import { PictureInPicture2 } from "lucide-react";
 import { memo, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { NearPilot } from "../../domain/nearest-pilot.service";
 import { type FeedFilter, feedEntries, sightingKeys } from "../../domain/report-feed.service";
 import { ageMinutes } from "../../domain/report.value";
 import type { Reports } from "../hooks/use-kill-reports.hook";
@@ -23,6 +24,8 @@ interface ReportFeedProps {
   systems: ReadonlyMap<number, FeedSystem> | null;
   /** Jumps by system id. Undefined while locating, null when distances are unavailable. */
   distances: ReadonlyMap<number, number> | null | undefined;
+  /** Whom the jumps are counted from, by system, while there are several characters. */
+  nearest?: ReadonlyMap<number, NearPilot> | undefined;
   /** The character's system has no stargates (J-space): why there are no jumps. */
   noGates?: boolean;
   /** A row was clicked. */
@@ -107,6 +110,7 @@ export const ReportFeed = memo(function ReportFeed({
   reports: state,
   systems,
   distances,
+  nearest,
   noGates = false,
   onOpen,
   filter,
@@ -198,6 +202,7 @@ export const ReportFeed = memo(function ReportFeed({
                     <ReportFeedRow
                       key={entry.systemId}
                       entry={entry}
+                      nearest={nearest?.get(entry.systemId)}
                       system={system}
                       systemNames={systems}
                       estimateIntelHull={state.intelFailed ? undefined : state.estimateIntelHull}

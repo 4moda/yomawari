@@ -81,7 +81,8 @@
   min-width: 0;
 }
 
-.source {
+.source,
+.near {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--space-2);

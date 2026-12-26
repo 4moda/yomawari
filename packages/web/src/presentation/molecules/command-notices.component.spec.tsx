@@ -66,6 +66,20 @@ describe("CommandNotices", () => {
     expect(onDismiss).toHaveBeenCalledExactlyOnceWith(1);
   });
 
+  it("keeps the other characters when one of several logs in again", () => {
+    render(
+      <CommandNotices
+        notices={[{ ...sent, outcome: "scopeMissing" }]}
+        several
+        onDismiss={vi.fn()}
+      />,
+      { wrapper: I18nProvider },
+    );
+    expect(screen.getByRole("link", { name: "Log in again" }).getAttribute("href")).toBe(
+      "/api/auth/login?add=1",
+    );
+  });
+
   it.each(["scopeMissing", "loggedOut"] as const)("offers to log in again: %s", (outcome) => {
     show({ ...sent, outcome });
 

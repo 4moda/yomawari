@@ -57,6 +57,9 @@ interface WatchedFile {
  * (@yomawari/shared/ingest): the lines of a channel go in time order, and a failed request is sent
  * again before anything newer. The first read of a file takes the last `minutes` minutes of it,
  * so a start and a newly added channel are filled in.
+ *
+ * Several of the user's characters may hear a channel, each with a log of its own: a line that
+ * another log already gave is taken once.
  */
 export class IntelLogSender {
   private files: readonly WatchedFile[] = [];
@@ -73,10 +76,15 @@ export class IntelLogSender {
   /** Polls in a row that could not read everything. */
   private failedReads = 0;
   private readonly positions = new Map<string, Position>();
-  /** The newest queued time of each channel; an older line is never queued after it. */
-  private readonly newest = new Map<string, string>();
+  /**
+   * The newest queued time of each channel, with what was queued of it: an older line is never
+   * queued after it, nor the same one again.
+   */
+  private readonly newest = new Map<string, { time: string; lines: Set<string> }>();
   private queue: IngestEventDto[] = [];
   private sent = 0;
+  /** Whose logs are read. */
+  private listeners: readonly number[] = [];
   private running: Promise<SendReport> | null = null;
 
   constructor(
@@ -84,16 +92,19 @@ export class IntelLogSender {
     private readonly api: IngestApi,
     /** The intel channels as saved now; null when they cannot be read. */
     private readonly savedChannels: () => Promise<readonly string[] | null>,
+    /** Whose intel it is. */
     private readonly characterId: number,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  /** Reads what is new and sends it. A call during a poll gets that poll's report. */
+  /** Reads what is new and sends it, from the logs of `listeners`. A call during a poll gets that poll's report. */
   poll(
     intelChannels: readonly string[],
     minutes: number,
     isActive = () => true,
+    listeners: readonly number[] = [this.characterId],
   ): Promise<SendReport> {
+    this.listeners = listeners;
     this.wanted = lowerCased(intelChannels);
     this.running ??= this.readAndSend(minutes, isActive).finally(() => {
       this.running = null;
@@ -158,8 +169,8 @@ export class IntelLogSender {
     this.listedAt = now;
     this.files = fileNames.flatMap((fileName) => {
       const file = parseLogFileName(fileName);
-      if (file === null || file.characterId !== this.characterId || isLocalChannel(file.prefix))
-        return [];
+      if (file === null || !this.listeners.includes(file.characterId)) return [];
+      if (isLocalChannel(file.prefix)) return [];
       if (now - file.startedAt > WATCHED_MAX_AGE_MS) return [];
       return [{ fileName, characterId: file.characterId }];
     });
@@ -200,8 +211,12 @@ export class IntelLogSender {
       if (line.text.length > INGEST_TEXT_MAX_LENGTH) continue;
       if (line.speaker.length > INGEST_NAME_MAX_LENGTH) continue;
       const key = line.channel.toLowerCase();
-      if (line.timestamp < (this.newest.get(key) ?? "")) continue;
-      this.newest.set(key, line.timestamp);
+      const newest = this.newest.get(key);
+      if (newest !== undefined && line.timestamp < newest.time) continue;
+      const lines = newest?.time === line.timestamp ? newest.lines : new Set<string>();
+      const said = JSON.stringify([line.speaker, line.text]);
+      if (lines.has(said)) continue;
+      this.newest.set(key, { time: line.timestamp, lines: lines.add(said) });
       this.queue.push(line);
     }
   }

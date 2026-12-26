@@ -85,6 +85,18 @@ describe("AuthApiClient", () => {
     expect((await new AuthApiClient(failing).deleteSavedData(42)).kind).toBe("error");
   });
 
+  it("reads the added characters, and removes one", async () => {
+    const added = { characterId: 42, characterName: "Hauler", scopes: [], loginRequired: true };
+    const body = { ...loggedIn, linkedCharacters: [added] };
+    expect(await new AuthApiClient(answering(200, body)).me()).toEqual({ kind: "ok", value: body });
+
+    const remove = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })));
+    expect((await new AuthApiClient(remove).removeCharacter(42)).kind).toBe("ok");
+    expect(remove).toHaveBeenCalledWith("/api/v1/sessions/current/characters/42", {
+      method: "DELETE",
+    });
+  });
+
   it("gives the code of an error body", async () => {
     const fetchFn = answering(403, { error: { code: "forbidden", message: "Other origin" } });
 

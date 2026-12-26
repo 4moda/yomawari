@@ -2,6 +2,7 @@ import type { UniverseSystem } from "@yomawari/shared/universe";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useAnalytics } from "../providers/analytics.provider";
 import { useGameClientApi } from "../providers/game-client-api.provider";
+import type { OnlineState } from "./use-online.hook";
 
 export type MenuSystem = Pick<UniverseSystem, "id" | "name" | "securityStatus" | "securityBand"> & {
   readonly regionName: string | null;
@@ -18,7 +19,7 @@ export type GameCommand = "destination" | "waypoint" | "information";
 
 /** What the system menu can do. */
 export interface SystemMenuActions {
-  /** Who a command can go to; none while logged out. For now only the logged-in character. */
+  /** Who a command can go to; none while logged out. */
   readonly characters: readonly MenuCharacter[];
   /** Asks again who is in the game: when a menu opens. */
   readonly refresh: () => void;
@@ -44,19 +45,18 @@ export interface CommandNotice {
 }
 
 /**
- * The system menu's commands for the logged-in character (null while logged out), and what came of
- * them. A command is sent once; a failed one is not tried again.
+ * The system menu's commands for the logged-in characters (none while logged out), and what came of
+ * them. A command goes to one character, once; a failed one is not tried again.
  */
-export function useGameClient(character: { id: number; name: string } | null) {
+export function useGameClient(
+  characters: readonly { id: number; name: string }[],
+  online: ReadonlyMap<number, OnlineState>,
+  refresh: () => void,
+) {
   const api = useGameClientApi();
   const analytics = useAnalytics();
-  const [online, setOnline] = useState<{ characterId: number; online: boolean | null } | null>(
-    null,
-  );
   const [notices, setNotices] = useState<readonly CommandNotice[]>([]);
   const serial = useRef(0);
-  const id = character?.id ?? null;
-  const name = character?.name ?? "";
 
   const tell = useCallback((notice: Omit<CommandNotice, "serial">) => {
     serial.current += 1;
@@ -69,19 +69,12 @@ export function useGameClient(character: { id: number; name: string } | null) {
 
   const menu = useMemo<SystemMenuActions>(
     () => ({
-      characters:
-        id === null
-          ? []
-          : [{ id, name, online: online?.characterId === id ? online.online : null }],
-      refresh: () => {
-        if (id === null) return;
-        void api.online(id).then((result) => {
-          setOnline({
-            characterId: id,
-            online: result.kind === "ok" ? result.value.online : null,
-          });
-        });
-      },
+      characters: characters.map(({ id, name }) => ({
+        id,
+        name,
+        online: online.get(id)?.online ?? null,
+      })),
+      refresh,
       send: (command, to, system) => {
         const sending =
           command === "information"
@@ -129,7 +122,7 @@ export function useGameClient(character: { id: number; name: string } | null) {
           );
       },
     }),
-    [analytics, api, id, name, online, tell],
+    [analytics, api, characters, online, refresh, tell],
   );
 
   return { menu, notices, dismiss };

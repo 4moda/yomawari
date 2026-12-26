@@ -23,7 +23,7 @@ export type PlayerLocation =
 
 const UNKNOWN: PlayerLocation = { status: "unknown" };
 
-interface LocationInputs {
+export interface LocationInputs {
   readonly characterId: number | null;
   readonly sessionStartedAt?: string | undefined;
   readonly folder: LogFolder | null;
@@ -107,7 +107,12 @@ export function usePlayerLocation({
       const result = await api.current(characterId).catch(() => null);
       asking = false;
       if (!active) return;
-      if (result?.kind === "error" && result.code === "unauthorized") {
+      // Forbidden without a missing scope: this character is no longer logged in in this browser.
+      if (
+        result?.kind === "error" &&
+        (result.code === "unauthorized" ||
+          (result.code === "forbidden" && result.reason !== "scopeMissing"))
+      ) {
         terminal = true;
         timer.cancel();
         learn({ status: "sessionEnded" });
@@ -121,11 +126,7 @@ export function usePlayerLocation({
           systemId: result.value.systemId,
           observedAt: Date.now(),
         });
-      } else if (
-        result?.kind === "error" &&
-        result.code === "forbidden" &&
-        result.reason === "scopeMissing"
-      ) {
+      } else if (result?.kind === "error" && result.code === "forbidden") {
         scopeMissing = true;
         learn({ status: "scopeMissing" });
       } else {

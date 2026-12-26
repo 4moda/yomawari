@@ -15,6 +15,10 @@
     content: "";
   }
 
+  > svg {
+    display: block;
+  }
+
   &::-webkit-details-marker {
     display: none;
   }
@@ -24,13 +28,6 @@
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
-}
-
-.portrait {
-  display: block;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background-color: var(--color-bg);
 }
 
 .panel {
@@ -68,6 +65,23 @@
   align-items: center;
   min-height: 36px;
   padding: 2px var(--space-3);
+}
+
+// Where there is something to choose: the button fills the row, the login goes below.
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+
+  > button:first-child {
+    flex: 1;
+    min-width: 0;
+  }
+
+  > .login {
+    flex-basis: 100%;
+    padding-inline: var(--space-3);
+  }
 }
 
 .face {

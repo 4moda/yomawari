@@ -13,7 +13,9 @@ import { listChatChannels } from "../../application/list-chat-channels.usecase";
 import type { LogFolder, LogFolders } from "../../application/log-folder.port";
 import type { PollTimer } from "../../application/poll-timer.port";
 import { IntelLogSender, type SendReport } from "../../application/send-intel-logs.usecase";
+import { linkedCharacters } from "../hooks/use-auth.hook";
 import { useCurrentSettings } from "../hooks/use-current-settings.hook";
+import { useAuth } from "./auth-api.provider";
 import { useSavedSettings } from "./settings-api.provider";
 import { useAnalytics, useCountProblem } from "./analytics.provider";
 
@@ -55,6 +57,13 @@ interface IntelLogsProviderProps {
 export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsProviderProps) {
   const { owner } = useSavedSettings();
   const characterId = owner?.characterId;
+  const linked = linkedCharacters(useAuth().state);
+  // Everyone who is logged in: whoever is in the game hears the channels.
+  const listeners = useMemo(
+    () =>
+      characterId === undefined ? [] : [characterId, ...linked.map((added) => added.characterId)],
+    [characterId, linked],
+  );
   const analytics = useAnalytics();
   const [access, setAccess] = useState<{ folder: LogFolder; granted: boolean } | null>(null);
   const [restored, setRestored] = useState(false);
@@ -109,7 +118,12 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
     let current = true;
     const poll = () => {
       void sender
-        .poll(settings.intelChannels, settings.reportMinutes, () => activeSender.current === sender)
+        .poll(
+          settings.intelChannels,
+          settings.reportMinutes,
+          () => activeSender.current === sender,
+          listeners,
+        )
         .then((value) => {
           if (!current) return;
           // Taken back in the browser: offer to allow it again.
@@ -130,7 +144,7 @@ export function IntelLogsProvider({ folders, api, timer, children }: IntelLogsPr
       current = false;
       stop();
     };
-  }, [sender, settings, timer]);
+  }, [sender, settings, timer, listeners]);
 
   const actions = useMemo(
     () => ({

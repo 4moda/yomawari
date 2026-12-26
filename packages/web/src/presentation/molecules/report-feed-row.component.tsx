@@ -1,9 +1,11 @@
 import type { UniverseSystem } from "@yomawari/shared/universe";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
+import type { NearPilot } from "../../domain/nearest-pilot.service";
 import type { FeedEntry } from "../../domain/report-feed.service";
 import type { IntelHullEstimator } from "../../application/intel-hull-evidence.usecase";
 import { Age } from "../atoms/age.component";
+import { CharacterPortrait } from "../atoms/character-portrait.component";
 import { Heading } from "../atoms/heading.component";
 import { SecurityBadge } from "../atoms/security-badge.component";
 import { TextButton } from "../atoms/text-button.component";
@@ -16,6 +18,8 @@ const ROW_KILLS = 3;
 
 interface ReportFeedRowProps {
   entry: FeedEntry;
+  /** Whom its jumps are counted from, when that is not plain. */
+  nearest?: NearPilot | undefined;
   system: Pick<UniverseSystem, "name" | "securityStatus" | "securityBand">;
   systemNames?: ReadonlyMap<number, { readonly name: string }> | undefined;
   estimateIntelHull?: IntelHullEstimator | undefined;
@@ -28,7 +32,15 @@ interface ReportFeedRowProps {
  * One system of the feed. The whole row is clickable, since a button cannot hold the lists itself:
  * the system's button is the keyboard's way, and its click reaches the row like any other.
  */
-function Row({ entry, system, systemNames, estimateIntelHull, fresh, onOpen }: ReportFeedRowProps) {
+function Row({
+  entry,
+  nearest,
+  system,
+  systemNames,
+  estimateIntelHull,
+  fresh,
+  onOpen,
+}: ReportFeedRowProps) {
   const { t } = useTranslation();
   const { systemId, kills, intel, jumps } = entry;
 
@@ -50,6 +62,16 @@ function Row({ entry, system, systemNames, estimateIntelHull, fresh, onOpen }: R
           <SecurityBadge securityStatus={system.securityStatus} band={system.securityBand} />
         </Text>
         <span className={styles.meta}>
+          {nearest !== undefined && entry.jumps !== null && (
+            <span className={styles.whose}>
+              <CharacterPortrait
+                key={nearest.characterId}
+                characterId={nearest.characterId}
+                name={nearest.name}
+                size={16}
+              />
+            </span>
+          )}
           <Text as="span" size="medium" tone="muted">
             <Age
               at={entry.at}
@@ -86,6 +108,7 @@ export const ReportFeedRow = memo(Row, (before, after) => {
     a.systemId === b.systemId &&
     a.at === b.at &&
     a.jumps === b.jumps &&
+    before.nearest?.characterId === after.nearest?.characterId &&
     a.intel === b.intel &&
     a.enemies === b.enemies &&
     a.kills.length === b.kills.length &&

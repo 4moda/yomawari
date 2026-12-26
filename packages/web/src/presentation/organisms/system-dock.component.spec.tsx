@@ -104,6 +104,12 @@ function show(api: ActivityApi = fakeApi(), props: Partial<Parameters<typeof Sys
 }
 
 describe("SystemDock", () => {
+  it("names whom the jumps are counted from, when there are several", () => {
+    expect(show(fakeApi(), { jumps: 1, jumpsFrom: "Scout" }).textContent).toContain(
+      "1 jump from Scout",
+    );
+  });
+
   it("sums the system and its last hour up, and lists the kills", async () => {
     const dock = show(fakeApi(), { jumps: 3, sovereignty: "hostile" });
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Jita 0.9");

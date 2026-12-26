@@ -48,6 +48,10 @@ describe("ReportCard", () => {
     expect(show({ report, gateName: "Perimeter" }).textContent).toContain("Gate: Perimeter");
   });
 
+  it("names whom the jumps are counted from, when there are several", () => {
+    expect(show({ jumpsFrom: "Scout" }).textContent).toContain("3 jumps from Scout");
+  });
+
   it("leaves out the distance when the character's place is not known", () => {
     expect(show({ jumps: null }).textContent).not.toContain("from you");
   });

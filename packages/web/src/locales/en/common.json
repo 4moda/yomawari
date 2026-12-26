@@ -89,6 +89,8 @@
     "fewerKills": "Show fewer kills",
     "jumps_one": "{{count}} jump from you",
     "jumps_other": "{{count}} jumps from you",
+    "jumpsFrom_one": "{{count}} jump from {{name}}",
+    "jumpsFrom_other": "{{count}} jumps from {{name}}",
     "unknownPilot": "Unknown pilot",
     "unknownShip": "Unknown ship",
     "noPilot": "No pilot",
@@ -163,6 +165,8 @@
     "jumps_one": "<number>{{count}}</number> jump",
     "jumps_other": "<number>{{count}}</number> jumps",
     "jumpsUnknown": "Distance unknown",
+    "near_one": "{{name}}: {{count}} jump",
+    "near_other": "{{name}}: {{count}} jumps",
     "ship": "· {{ship}}",
     "more_one": "+{{count}} more alert",
     "more_other": "+{{count}} more alerts",
@@ -265,6 +269,13 @@
     "reset": "Reset zoom",
     "all": "Show the whole map"
   },
+  "ansiblex": {
+    "label": "Ansiblex not everyone can use",
+    "link": "Ansiblex {{from}} – {{to}}.",
+    "usable": "Usable by {{names}}.",
+    "unusable": "Not by {{names}}.",
+    "unknown": "Not checked for {{names}}."
+  },
   "auth": {
     "checkingSession": "Checking your session…",
     "sessionCheckFailed": "Could not check your session. Retrying…",
@@ -273,6 +284,10 @@
     "logIn": "Log in with EVE Online",
     "logOut": "Log out",
     "characterRoster": "Characters",
+    "allCharacters": "All characters",
+    "addCharacter": "Add character",
+    "removeCharacter": "Remove {{name}} from this browser",
+    "removeFailed": "Could not remove the character. Try again.",
     "settings": "Settings",
     "failed": "The EVE Online login did not finish. Try again.",
     "logoutFailed": "Could not log out. Try again."
@@ -372,7 +387,7 @@
   },
   "savedData": {
     "heading": "Saved data",
-    "help": "Deletes your settings, Ansiblex jump bridges, acceptance of the terms and logins from the server, and what Intel Deck remembers in this browser. On the hosted site, saved data is also deleted about one year after your last login.",
+    "help": "Deletes the settings, Ansiblex jump bridges, acceptance of the terms and logins of every character logged in in this browser from the server, and what Intel Deck remembers in this browser. On the hosted site, saved data is also deleted about one year after your last login.",
     "delete": "Delete my saved data",
     "confirm": "Delete it all and log out? This cannot be undone.",
     "confirmDelete": "Delete and log out",

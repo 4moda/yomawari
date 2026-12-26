@@ -101,6 +101,8 @@ test("the header shows the logged-in character and logs out (server and CCP mock
   await page.keyboard.press("Enter");
   await expect(banner.getByRole("list", { name: "Characters" })).toHaveText("Some Pilot");
   await page.keyboard.press("Tab");
+  await expect(banner.getByRole("link", { name: "Add character" })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(banner.getByRole("button", { name: "Log out" })).toBeFocused();
   await expect(page).toHaveScreenshot("header-account-menu.png");
   await page.keyboard.press("Escape");
