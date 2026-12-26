@@ -79,6 +79,22 @@ async function mockCharacters(page: Page) {
   return asked;
 }
 
+/** Until a glide of the map has ended: its zoom stays the same, so that cannot tell. */
+async function mapAtRest(page: Page) {
+  const layer = page.getByRole("img", { name: "Universe map" }).locator("g").first();
+  let last: string | null = null;
+  await expect
+    .poll(
+      async () => {
+        const before = last;
+        last = await layer.getAttribute("transform");
+        return last === before;
+      },
+      { intervals: [200] },
+    )
+    .toBe(true);
+}
+
 test("several characters are watched at once, whoever the map follows (server mocked)", async ({
   page,
 }) => {
@@ -90,14 +106,16 @@ test("several characters are watched at once, whoever the map follows (server mo
   await expect(page.getByText("Scout Pilot is in New Caldari.")).toBeAttached();
   await expect(page.getByText("Resting Pilot is in")).toHaveCount(0);
 
+  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   await page.getByRole("button", { name: "Search systems" }).click();
   await page.getByLabel("Find a system").fill("Perimeter");
   await page.getByRole("button", { name: /^Perimeter/ }).click();
-  await expect(map.locator("g").first()).toHaveAttribute("transform", /scale\(24\)$/);
   const dock = page.getByRole("region", { name: "Selected system" });
   await expect(dock).toContainText("1 jump from Some Pilot");
+  await mapAtRest(page);
   await page.getByRole("button", { name: "Close the system dock" }).click();
   await expect(map.getByText("3/4", { exact: true })).toBeVisible();
+  await mapAtRest(page);
   await expect(page).toHaveScreenshot("several-characters.png");
 
   // The map follows the one that logged in first, until another is chosen.
@@ -122,6 +140,7 @@ test("several characters are watched at once, whoever the map follows (server mo
 
   const banner = page.getByRole("banner");
   await banner.getByLabel("Characters: Some Pilot").click();
+  await mapAtRest(page);
   await expect(page).toHaveScreenshot("several-characters-menu.png");
   await banner.getByRole("button", { name: "Remove Hauler Pilot from this browser" }).click();
   await expect(pilots).toHaveCount(2);
@@ -178,6 +197,7 @@ test("an alert says which characters are near (server mocked)", async ({ page })
   await expect(alerts).toContainText("Scout Pilot: 0 jumps");
   await feed.getByRole("combobox", { name: "Character" }).selectOption("All characters");
   await expect(feed.getByRole("img", { name: "Scout Pilot" })).toBeVisible();
+  await mapAtRest(page);
   await expect(page).toHaveScreenshot("several-characters-alert.png", {
     mask: [page.locator("time")],
   });
