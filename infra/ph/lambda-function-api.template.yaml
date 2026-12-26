@@ -63,6 +63,11 @@ Mappings:
   AnalyticsByPhase:
     dev: { MeasurementId: "" }
     prd: { MeasurementId: "G-KMFLQG69NS" }
+  # AdSense unit of the home page (ADR 0033). Public. Empty: no ads.
+  # Once Google has approved the site, prd gets "ca-pub-9791628796538647/<slot of the ad unit>".
+  AdsByPhase:
+    dev: { Unit: "" }
+    prd: { Unit: "" }
   ApiReservedConcurrency:
     ap-northeast-1:
       dev: "30"
@@ -132,6 +137,8 @@ Resources:
             Fn::Sub: "/eve/yomawari/${Phase}/eve-sso-client-secret"
           YOMAWARI_GA_MEASUREMENT_ID:
             Fn::FindInMap: [AnalyticsByPhase, { Ref: Phase }, MeasurementId]
+          YOMAWARI_AD_UNIT:
+            Fn::FindInMap: [AdsByPhase, { Ref: Phase }, Unit]
       Code:
         S3Bucket:
           Ref: ArtifactsBucketName

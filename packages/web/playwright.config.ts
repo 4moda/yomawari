@@ -44,6 +44,7 @@ export default defineConfig({
         YOMAWARI_E2E_WEB_URL: cloud ? WEB_URL + "/map" : WEB_URL,
         // Not a real one: the test that allows the statistics answers Google's address itself.
         YOMAWARI_GA_MEASUREMENT_ID: cloud ? "G-TEST" : "",
+        YOMAWARI_AD_UNIT: cloud ? "ca-pub-1/2" : "",
       },
     },
     {

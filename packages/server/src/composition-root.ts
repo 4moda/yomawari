@@ -62,6 +62,8 @@ export type AppAuth = AppStorage & {
   readonly version?: string;
   /** Google Analytics ID given to the web (ADR 0032). Empty or left out: nothing is counted. */
   readonly analyticsMeasurementId?: string | undefined;
+  /** AdSense unit given to the web (ADR 0033). Empty or left out: no ads. */
+  readonly adUnit?: string | undefined;
 };
 
 /**
@@ -76,6 +78,7 @@ export function createApiContainer(jumpGraphs: JumpGraphSource, auth: AppAuth): 
     webUrl: auth.webUrl,
     ...(auth.version !== undefined ? { version: auth.version } : {}),
     analyticsMeasurementId: auth.analyticsMeasurementId,
+    adUnit: auth.adUnit,
   });
   return container;
 }

@@ -442,6 +442,9 @@ components:
         analyticsMeasurementId:
           type: string
           description: Public Google Analytics ID of the site (ADR 0032). Left out when nothing is counted there
+        adUnit:
+          type: string
+          description: Public AdSense unit of the home page, ca-pub-…/<slot> (ADR 0033). Left out when no ads are shown there
         session:
           allOf:
             - { $ref: "#/components/schemas/Session" }

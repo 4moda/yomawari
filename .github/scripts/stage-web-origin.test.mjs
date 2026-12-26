@@ -26,7 +26,7 @@ const zipFixture = `
 import sys
 import warnings
 from zipfile import ZipFile, ZipInfo
-files = ["assets/intel-deck.svg", "assets/main.js", "data/ships.json", "data/universe.json", "licenses.txt", "map", "index.html"]
+files = ["ads.txt", "assets/intel-deck.svg", "assets/main.js", "data/ships.json", "data/universe.json", "licenses.txt", "map", "index.html"]
 bad = sys.argv[2]
 if bad == "missing":
     files.remove("map")
@@ -116,7 +116,7 @@ test(
         .trimEnd()
         .split("\n")
         .map((line) => line.split("\t"));
-      assert.equal(entries.length, 7);
+      assert.equal(entries.length, 8);
       const trailing = entries.slice(-2).map(([name, , contentType]) => [name, contentType]);
       assert.deepEqual(trailing, [
         ["map", "text/html; charset=utf-8"],
@@ -124,6 +124,7 @@ test(
       ]);
       assert.equal(entries.find(([name]) => name === "assets/main.js")?.[2], "text/javascript");
       assert.deepEqual(Object.fromEntries(entries.map(([name, , , cache]) => [name, cache])), {
+        "ads.txt": "no-cache",
         "assets/intel-deck.svg": "no-cache",
         "assets/main.js": "max-age=31536000, immutable",
         "data/ships.json": "max-age=300",

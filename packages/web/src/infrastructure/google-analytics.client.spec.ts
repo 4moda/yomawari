@@ -76,6 +76,7 @@ describe("GoogleAnalyticsClient", () => {
     analytics.choose("allowed");
     document.cookie = "_ga=1; Path=/";
     document.cookie = "_ga_TEST=1; Path=/";
+    document.cookie = "__gads=1; Path=/";
     document.cookie = "other=1; Path=/";
 
     localStorage.setItem("yomawari.analytics", "refused");

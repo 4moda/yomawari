@@ -127,6 +127,11 @@ test.describe("usage statistics", () => {
     page,
   }) => {
     const google: string[] = [];
+    const ads: string[] = [];
+    await page.route(/googlesyndication\.com/, (route) => {
+      ads.push(route.request().url());
+      return route.fulfill({ contentType: "text/javascript", body: "" });
+    });
     await page.route(/google(tagmanager|-analytics)\.com/, (route) => {
       google.push(route.request().url());
       return route.fulfill({
@@ -149,7 +154,7 @@ test.describe("usage statistics", () => {
     await page.getByRole("link", { name: "Launch Intel Map" }).first().click();
     await expect(page).toHaveURL("/map");
     await expect(page.locator("h1")).toBeVisible();
-    expect(google).toEqual([]);
+    expect([...google, ...ads]).toEqual([]);
 
     await page.goto("/");
     settings.length = 0;
@@ -157,6 +162,9 @@ test.describe("usage statistics", () => {
     await expect(question).toBeHidden();
     await expect.poll(() => google.length).toBe(1);
     expect(google[0]).toMatch(/gtag\/js\?id=G-TEST$/);
+    const ad = page.getByRole("complementary", { name: "Advertisements" });
+    await expect(ad).toBeVisible();
+    expect(ads).toEqual([expect.stringMatching(/adsbygoogle\.js\?client=ca-pub-1$/)]);
     // Asked once, without the cookies of the login.
     expect(settings).toEqual([undefined]);
     await expect.poll(() => page.evaluate(() => document.cookie)).toContain("_ga=1");
@@ -168,9 +176,41 @@ test.describe("usage statistics", () => {
     await page.reload();
     await expect(page.getByRole("link", { name: "Launch Intel Map" }).first()).toBeVisible();
     await expect(question).toBeHidden();
+    await expect(ad).toBeHidden();
+    expect(ads).toHaveLength(1);
     expect(await page.evaluate(() => document.cookie)).not.toContain("_ga");
     expect(google).toHaveLength(1);
   });
+
+  for (const [name, width] of [
+    ["ad", 1280],
+    ["ad-mobile", 390],
+  ] as const) {
+    test(`the home page keeps one place for an ad (${name})`, async ({ page }) => {
+      // Not a real ad: a grey box shows the place, at a height that Google often picks.
+      await page.route(/googletagmanager\.com/, (route) => route.fulfill({ body: "" }));
+      await page.route(/googlesyndication\.com/, (route) =>
+        route.fulfill({
+          contentType: "text/javascript",
+          body: 'document.querySelector("ins.adsbygoogle").style.cssText = "background: #888; height: 280px"',
+        }),
+      );
+      await page.addInitScript(() => {
+        localStorage.setItem("yomawari.analytics", "allowed");
+      });
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/");
+      const place = page.locator("ins.adsbygoogle");
+      await expect(place).toHaveCSS("background-color", "rgb(136, 136, 136)");
+      await place.scrollIntoViewIfNeeded();
+      await expect(page).toHaveScreenshot(`landing-${name}.png`, { fullPage: true });
+      // Google had no ad to show.
+      await place.evaluate((element) => {
+        element.setAttribute("data-ad-status", "unfilled");
+      });
+      await expect(place).toBeHidden();
+    });
+  }
 
   test("the map takes the setting from the session it reads anyway", async ({ page }) => {
     const google: string[] = [];
@@ -182,13 +222,17 @@ test.describe("usage statistics", () => {
       localStorage.setItem("yomawari.analytics", "allowed");
     });
     let sessions = 0;
+    let ads = 0;
     page.on("request", (request) => {
       if (request.url().endsWith("/api/v1/sessions/current")) sessions++;
+      if (request.url().includes("googlesyndication")) ads++;
     });
     await page.goto("/map");
     await expect(page.getByRole("img", { name: "Universe map" })).toBeVisible();
     await expect.poll(() => google).toHaveLength(1);
     expect(sessions).toBe(1);
+    // No third-party ads where the visitor is logged in (ADR 0033).
+    expect(ads).toBe(0);
   });
 
   test("the login page asks too, and the settings can change the answer", async ({ page }) => {
@@ -200,7 +244,7 @@ test.describe("usage statistics", () => {
     await page.goto("/map#/settings");
     const settings = page.getByRole("dialog");
     await settings.getByRole("button", { name: "General" }).click();
-    const statistics = settings.getByRole("checkbox", { name: "Usage statistics" });
+    const statistics = settings.getByRole("checkbox", { name: "Usage statistics and ads" });
     await expect(statistics).not.toBeChecked();
     await expect(settings).toHaveScreenshot("analytics-setting.png");
     await page.keyboard.press("Escape");

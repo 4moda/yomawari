@@ -1,5 +1,5 @@
 import { ArrowRight, BellRing, Cloud, Monitor, Maximize2, Orbit, Radio, Radar } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import copy from "../../locales/en/landing.json";
 import { PAGE_HASH } from "../hooks/use-location-hash.hook";
@@ -11,9 +11,12 @@ const subscribe = () => () => undefined;
 export function LandingPage({
   autoOpen,
   saveAutoOpen,
+  ad,
 }: {
   readonly autoOpen: boolean;
   readonly saveAutoOpen: (enabled: boolean) => void;
+  /** Left out of the static HTML: it depends on the visitor's answer. */
+  readonly ad?: ReactNode;
 }) {
   // The static HTML has no access to this browser's preference.
   const hydrated = useSyncExternalStore(
@@ -119,6 +122,7 @@ export function LandingPage({
             <p>{copy.alertsText}</p>
           </div>
         </section>
+        {ad}
         <section id="faq" className={styles.faq}>
           <h2>{copy.faq}</h2>
           <details>

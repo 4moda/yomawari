@@ -82,6 +82,7 @@ export async function bootstrapApiLambda(
       webUrl: new URL("/map", webOrigin).href,
       secureCookies: true,
       analyticsMeasurementId: env["YOMAWARI_GA_MEASUREMENT_ID"],
+      adUnit: env["YOMAWARI_AD_UNIT"],
       ...(dependencies.version === undefined ? {} : { version: dependencies.version }),
     };
     const container = createApiContainer(dependencies.jumpGraphs, auth);

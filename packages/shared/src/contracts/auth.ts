@@ -36,6 +36,8 @@ export interface AuthMeResponse {
   readonly loginAvailable: boolean;
   /** Public Google Analytics ID of the site (ADR 0032). Left out when nothing is counted there. */
   readonly analyticsMeasurementId?: string;
+  /** Public AdSense unit of the home page, `ca-pub-…/<slot>` (ADR 0033). Left out: no ads there. */
+  readonly adUnit?: string;
   readonly session: AuthSession | null;
   /**
    * The terms version the character accepted last, null for none. Left out without a session, and

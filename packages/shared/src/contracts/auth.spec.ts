@@ -42,6 +42,7 @@ describe("AuthMeResponse", () => {
     expectTypeOf<AuthMeResponse>().toEqualTypeOf<{
       readonly loginAvailable: boolean;
       readonly analyticsMeasurementId?: string;
+      readonly adUnit?: string;
       readonly acceptedTermsVersion?: string | null;
       readonly rosterAvailable?: true;
       readonly accountSetupAvailable?: true;

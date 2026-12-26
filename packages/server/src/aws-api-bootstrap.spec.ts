@@ -582,14 +582,15 @@ describe("bootstrapApiLambda", () => {
           YOMAWARI_SESSION_REFRESH_TOKEN_KEY_ARN: fakeStorage().config(phase).sessionKeyArn,
           YOMAWARI_WEBSOCKET_API_ID: "a1b2c3d4e5",
           YOMAWARI_GA_MEASUREMENT_ID: phase === "prd" ? "G-TEST" : "",
+          YOMAWARI_AD_UNIT: phase === "prd" ? "ca-pub-1/2" : "",
         },
         { ...testDependencies(), socketSts: { send }, socketIndex: { send: query } },
       );
-      // The home page asks this way for the analytics ID: no session, no ticket, no cookies.
+      // The home page asks this way for the public settings: no session, no ticket, no cookies.
       const anonymous = await app(event(AUTH_ME_PATH));
       expect(JSON.parse(anonymous.body)).toEqual({
         loginAvailable: true,
-        ...(phase === "prd" ? { analyticsMeasurementId: "G-TEST" } : {}),
+        ...(phase === "prd" ? { analyticsMeasurementId: "G-TEST", adUnit: "ca-pub-1/2" } : {}),
         eventStream: null,
         session: null,
       });
