@@ -1,4 +1,4 @@
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { createKillmail } from "@yomawari/shared/domain/activity/killmail.entity";
 import type { FeedPosition } from "../../application/activity/killmail-feed.port";
@@ -72,7 +72,7 @@ function restore(bytes: Uint8Array) {
   return state;
 }
 describe("Cloud Feed state", () => {
-  it("restores the position, limits, recent kills and coverage", () => {
+  it("restores the position, limits and coverage", () => {
     const first = new CloudFeedStateRepository();
     const row = entry(1, 40);
     first.commit(position, false, { kill: kill(1, 40), publishedMs: now, sequence: 40 }, 0, {
@@ -86,10 +86,6 @@ describe("Cloud Feed state", () => {
     const bytes = first.snapshot();
     const state = restore(bytes);
     expect(state.position()).toEqual(position);
-    expect(state.recentKills(now)).toMatchObject([
-      { kill: { id: 1, occurredAt: new Date(1000) }, publishedMs: now, sequence: 40 },
-    ]);
-    expect(state.recentKills(now + 1)).toEqual([]);
     state.block(now);
     expect(state.blockedUntilMs()).toBe(now + 1);
     expect(state.sequenceAskedMs()).toBe(now - 100);
@@ -118,6 +114,15 @@ describe("Cloud Feed state", () => {
     expect(() => {
       state.restoreSnapshot(bytes);
     }).toThrow("empty");
+  });
+  it("reads a checkpoint that still has the raw kills, and does not write them again", () => {
+    const first = new CloudFeedStateRepository();
+    first.commit(position, false, null, 0, { nowMs: now, entries: [], current: entry(1) });
+    const saved = JSON.parse(gunzipSync(first.snapshot()).toString()) as Record<string, unknown>;
+    expect(saved).not.toHaveProperty("raw");
+    const state = restore(gzipSync(JSON.stringify({ ...saved, raw: [{ kill: kill(1, 1) }] })));
+    expect(state.latestKillmails(now)).toEqual(first.latestKillmails(now));
+    expect(JSON.parse(gunzipSync(state.snapshot()).toString())).toEqual(saved);
   });
   it("refuses another checkpoint format instead of starting over", () => {
     expect(() => restore(gzipSync('{"v":1,"tables":{}}'))).toThrow();

@@ -62,7 +62,7 @@ Resources:
           YOMAWARI_PHASE: !Ref Phase
           YOMAWARI_DEPLOYMENT_ID: !Ref DeploymentId
           YOMAWARI_FEED_INTERVAL_MINUTES: !FindInMap [Cadence, !Ref Phase, IntervalMinutes]
-      MemorySize: 512
+      MemorySize: 256
       # One writer, with a deadline shorter than the schedule interval.
       Timeout: !FindInMap [Cadence, !Ref Phase, Timeout]
       ReservedConcurrentExecutions: 1
