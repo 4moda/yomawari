@@ -60,8 +60,6 @@ describe("AccountStatus", () => {
 
     fireEvent.click(screen.getByLabelText("Characters: Some Pilot"));
     expect((await screen.findByRole("listitem")).textContent).toBe("Some Pilot");
-    // Nothing to choose from with one character, but another can be added.
-    expect(screen.queryByRole("button", { name: "All characters" })).toBeNull();
     expect(screen.getByRole("link", { name: "Add character" }).getAttribute("href")).toBe(
       "/api/auth/login?add=1",
     );
@@ -69,45 +67,32 @@ describe("AccountStatus", () => {
     expect(onLogOut).toHaveBeenCalledTimes(1);
   });
 
-  it("switches between all characters and one, and removes an added one", async () => {
-    const onShow = vi.fn();
+  it("lists the characters, and removes an added one", async () => {
     const onRemove = vi.fn();
     const linkedCharacters = [
       { characterId: 91000002, characterName: "Hauler", scopes: [], loginRequired: true },
     ];
-    const status = (shown: number | null) => (
+    render(
       <AccountStatus
         state={{ status: "ok", value: { ...pilot, linkedCharacters } }}
         loggingOut={false}
         onLogOut={vi.fn(() => Promise.resolve(true))}
         linkedWarnings={new Map([[91000002, "Log in again."]])}
-        shown={shown}
-        onShow={onShow}
         onRemove={onRemove}
-      />
+      />,
+      { wrapper: I18nProvider },
     );
-    const { rerender } = render(status(null), { wrapper: I18nProvider });
-    const trigger = screen.getByLabelText("Characters: All characters. Log in again.");
-    fireEvent.click(trigger);
-    const all = await screen.findByRole("button", { name: "All characters" });
-    expect(all.getAttribute("aria-current")).toBe("true");
+    fireEvent.click(screen.getByLabelText("Characters: Some Pilot. Log in again."));
+    expect(await screen.findAllByRole("listitem")).toHaveLength(2);
     expect(screen.getByRole("link", { name: "Log in again." }).getAttribute("href")).toBe(
       "/api/auth/login?add=1",
     );
+    // Nothing here chooses who is watched.
+    expect(screen.queryByRole("button", { name: "Hauler" })).toBeNull();
     // Only an added one can be removed: the first one logs out.
     expect(screen.getAllByRole("button", { name: /^Remove/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Remove Hauler from this browser" }));
     expect(onRemove).toHaveBeenCalledExactlyOnceWith(91000002);
-
-    fireEvent.click(screen.getByRole("button", { name: "Hauler" }));
-    expect(onShow).toHaveBeenLastCalledWith(91000002);
-    expect(screen.queryByRole("button", { name: "Hauler" })).toBeNull();
-    expect(document.activeElement).toBe(trigger);
-
-    rerender(status(91000002));
-    fireEvent.click(screen.getByLabelText(/^Characters: Hauler/));
-    fireEvent.click(await screen.findByRole("button", { name: "All characters" }));
-    expect(onShow).toHaveBeenLastCalledWith(null);
   });
 
   it("marks where something can be put right, and says what", async () => {

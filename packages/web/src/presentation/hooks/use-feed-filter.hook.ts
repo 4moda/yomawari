@@ -12,7 +12,7 @@ function remembered(): FeedFilter {
   try {
     const stored: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? "null");
     if (typeof stored !== "object" || stored === null) return DEFAULT_FEED_FILTER;
-    const { sort, kind: storedKind, maxJumps } = stored as Record<string, unknown>;
+    const { sort, kind: storedKind, maxJumps, characterId } = stored as Record<string, unknown>;
     // Browsers that chose the killmails before issue #141 have them stored as "zkillboard".
     const kind = storedKind === "zkillboard" ? "killmail" : storedKind;
     return {
@@ -23,6 +23,7 @@ function remembered(): FeedFilter {
         maxJumps === null || FEED_MAX_JUMPS.includes(maxJumps as number)
           ? (maxJumps as number | null)
           : DEFAULT_FEED_FILTER.maxJumps,
+      characterId: typeof characterId === "number" ? characterId : null,
     };
   } catch {
     // A browser that refuses localStorage, or something else under the key.

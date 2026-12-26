@@ -183,6 +183,10 @@
       "newest": "Newest",
       "nearest": "Nearest"
     },
+    "character": {
+      "label": "Character",
+      "all": "All characters"
+    },
     "kind": {
       "label": "Source",
       "all": "All sources",
@@ -226,11 +230,21 @@
     "label": "My location",
     "here": "{{name}} is in {{system}}.",
     "follow": "Follow my location",
+    "followOne": "Follow a character",
+    "following": "Following {{name}}",
+    "stopFollowing": "Stop following",
+    "status": {
+      "locating": "locating…",
+      "offline": "offline",
+      "unknown": "location unknown"
+    },
     "refresh": "Refresh location",
     "scopeMissing": "Log in again to show your location",
     "logInAgain": "Log in again",
     "offMap": "You are in {{system}}, which is not on the universe map.",
-    "offMapUnknown": "You are in a system that is not on the universe map."
+    "offMapUnknown": "You are in a system that is not on the universe map.",
+    "offMapOf": "{{name}} is in {{system}}, which is not on the universe map.",
+    "offMapUnknownOf": "{{name}} is in a system that is not on the universe map."
   },
   "menu": {
     "destination": "Set destination",
@@ -284,7 +298,6 @@
     "logIn": "Log in with EVE Online",
     "logOut": "Log out",
     "characterRoster": "Characters",
-    "allCharacters": "All characters",
     "addCharacter": "Add character",
     "removeCharacter": "Remove {{name}} from this browser",
     "removeFailed": "Could not remove the character. Try again.",

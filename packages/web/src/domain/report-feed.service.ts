@@ -13,13 +13,20 @@ export interface FeedFilter {
   readonly kind: FeedKind;
   /** Only systems at most this many jumps away; null for any. */
   readonly maxJumps: number | null;
+  /** Whose jumps count; null for whoever is nearest. */
+  readonly characterId: number | null;
 }
 
 /** Where the feed starts until the user chooses otherwise. */
 /** The choices of the jumps filter, besides any distance (null). */
 export const FEED_MAX_JUMPS = [1, 3, 5, 10, 15, 20];
 
-export const DEFAULT_FEED_FILTER: FeedFilter = { sort: "nearest", kind: "all", maxJumps: 10 };
+export const DEFAULT_FEED_FILTER: FeedFilter = {
+  sort: "nearest",
+  kind: "all",
+  maxJumps: 10,
+  characterId: null,
+};
 
 export interface FeedEntry {
   readonly systemId: number;

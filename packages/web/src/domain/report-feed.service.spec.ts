@@ -37,7 +37,7 @@ const distances = new Map([
   [2, 3],
   [3, 1],
 ]);
-const all: FeedFilter = { sort: "newest", kind: "all", maxJumps: null };
+const all: FeedFilter = { sort: "newest", kind: "all", maxJumps: null, characterId: null };
 const ids = (
   filter: Partial<FeedFilter>,
   from: ReadonlyMap<number, number> | null = distances,
@@ -46,7 +46,12 @@ const ids = (
 
 describe("feedEntries", () => {
   it("starts with the nearest, within 10 jumps, of both sources", () => {
-    expect(DEFAULT_FEED_FILTER).toEqual({ sort: "nearest", kind: "all", maxJumps: 10 });
+    expect(DEFAULT_FEED_FILTER).toEqual({
+      sort: "nearest",
+      kind: "all",
+      maxJumps: 10,
+      characterId: null,
+    });
   });
 
   it("lists a system once, with its kills and jumps, the newest first", () => {

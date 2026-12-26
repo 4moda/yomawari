@@ -79,13 +79,14 @@ async function mockCharacters(page: Page) {
   return asked;
 }
 
-test("several characters are on the map at once, and one can be picked (server mocked)", async ({
+test("several characters are watched at once, whoever the map follows (server mocked)", async ({
   page,
 }) => {
   await mockCharacters(page);
   await page.goto("/");
   const map = page.getByRole("img", { name: "Universe map" });
-  await expect(page.getByTestId("pilot-marker")).toHaveCount(3);
+  const pilots = page.getByTestId("pilot-marker");
+  await expect(pilots).toHaveCount(3);
   await expect(page.getByText("Scout Pilot is in New Caldari.")).toBeAttached();
   await expect(page.getByText("Resting Pilot is in")).toHaveCount(0);
 
@@ -99,22 +100,33 @@ test("several characters are on the map at once, and one can be picked (server m
   await expect(map.getByText("3/4", { exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot("several-characters.png");
 
-  const banner = page.getByRole("banner");
-  await banner.getByLabel("Characters: All characters").click();
-  await expect(banner.getByRole("button", { name: "All characters" })).toHaveAttribute(
-    "aria-current",
-    "true",
-  );
-  await expect(page).toHaveScreenshot("several-characters-menu.png");
+  // The map follows the one that logged in first, until another is chosen.
+  await page.getByRole("button", { name: "Following Some Pilot" }).click();
+  const choices = page.getByRole("list", { name: "Follow a character" });
+  await expect(choices.getByRole("button", { name: /^Resting Pilot/ })).toContainText("offline");
+  await expect(page).toHaveScreenshot("several-characters-follow.png");
+  const before = await map.locator("g").first().getAttribute("transform");
+  await choices.getByRole("button", { name: "Scout Pilot" }).click();
+  await expect(page.getByRole("button", { name: "Following Scout Pilot" })).toBeFocused();
+  await expect(map.locator("g").first()).not.toHaveAttribute("transform", before ?? "");
+  await expect(pilots).toHaveCount(3);
 
+  // The feed's jumps can be those of one of them; nothing else changes.
+  const whose = page.getByRole("combobox", { name: "Character" });
+  await whose.selectOption("Resting Pilot");
+  await expect(page.getByText("Jumps need your character's location.")).toBeVisible();
+  await whose.selectOption("Hauler Pilot");
+  await expect(page.getByText("Jumps need your character's location.")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Following Scout Pilot" })).toBeVisible();
+  await expect(pilots).toHaveCount(3);
+
+  const banner = page.getByRole("banner");
+  await banner.getByLabel("Characters: Some Pilot").click();
+  await expect(page).toHaveScreenshot("several-characters-menu.png");
   await banner.getByRole("button", { name: "Remove Hauler Pilot from this browser" }).click();
-  await expect(page.getByTestId("pilot-marker")).toHaveCount(2);
-  await banner.getByRole("button", { name: "Scout Pilot", exact: true }).click();
-  await expect(banner.getByLabel("Characters: Scout Pilot")).toBeVisible();
-  await expect(page.getByTestId("pilot-marker")).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Follow my location" })).toBeVisible();
+  await expect(pilots).toHaveCount(2);
   await page.reload();
-  await expect(banner.getByLabel("Characters: Scout Pilot")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Following Scout Pilot" })).toBeVisible();
 });
 
 test("an alert says which characters are near (server mocked)", async ({ page }) => {
@@ -159,7 +171,12 @@ test("an alert says which characters are near (server mocked)", async ({ page })
   const alerts = page.getByRole("region", { name: "Enemy alerts" });
   await expect(alerts).toContainText("Scout Pilot: 0 jumps", { timeout: 25_000 });
   await expect(alerts).toContainText("Some Pilot: 1 jump");
+  // Whoever the feed is for, the alert stays.
   const feed = page.getByRole("region", { name: "Recent reports" });
+  await feed.getByRole("combobox", { name: "Character" }).selectOption("Some Pilot");
+  await expect(feed.getByRole("img", { name: "Scout Pilot" })).toHaveCount(0);
+  await expect(alerts).toContainText("Scout Pilot: 0 jumps");
+  await feed.getByRole("combobox", { name: "Character" }).selectOption("All characters");
   await expect(feed.getByRole("img", { name: "Scout Pilot" })).toBeVisible();
   await expect(page).toHaveScreenshot("several-characters-alert.png", {
     mask: [page.locator("time")],

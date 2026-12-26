@@ -68,7 +68,7 @@ describe("useGameClient", () => {
   it("lists every character with whether it is online, and sends nothing by itself", () => {
     const api = fakeApi();
     const second = { id: 90000002, name: "Second Pilot" };
-    const online = new Map([[second.id, { online: false, askedAt: 0 }]]);
+    const online = new Map([[second.id, { online: false, confirmed: false, confirmedAt: 0 }]]);
     const { menu } = renderClient(api, [pilot, second], online).result.current;
     expect(menu.characters).toEqual([
       { ...pilot, online: null },

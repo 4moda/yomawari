@@ -66,6 +66,13 @@ describe("MapControls", () => {
     expect(onFollowingChange).toHaveBeenCalledWith(!following);
   });
 
+  it("has the picker in place of the toggle", () => {
+    show({ onFollowingChange: vi.fn(), followPicker: <button type="button">Picker</button> });
+
+    expect(screen.getByRole("button", { name: "Picker" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Follow my location" })).toBeNull();
+  });
+
   it("has only the zoom while there is no location", () => {
     show();
 

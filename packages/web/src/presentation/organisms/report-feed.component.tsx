@@ -33,6 +33,8 @@ interface ReportFeedProps {
   /** The sort and filters, kept by the parent: the feed starts over when it changes windows. */
   filter: FeedFilter;
   onFilterChange: (filter: FeedFilter) => void;
+  /** Whose jumps the filter can choose. */
+  characters?: readonly { readonly id: number; readonly name: string }[] | undefined;
   /** Shows a button that moves the feed to its own window. */
   onDetach?: (() => void) | undefined;
 }
@@ -115,6 +117,7 @@ export const ReportFeed = memo(function ReportFeed({
   onOpen,
   filter,
   onFilterChange,
+  characters,
   onDetach,
 }: ReportFeedProps) {
   const { t } = useTranslation();
@@ -157,7 +160,12 @@ export const ReportFeed = memo(function ReportFeed({
           </IconButton>
         )}
       </div>
-      <ReportFeedControls filter={filter} onChange={onFilterChange} located={distances !== null} />
+      <ReportFeedControls
+        filter={filter}
+        onChange={onFilterChange}
+        located={distances !== null}
+        characters={characters}
+      />
       {blockedUntil !== null && note(t("feed.blocked", { time: clockTime(blockedUntil) }), true)}
       {loadFailed && note(t("feed.failed"), true)}
       {staleSince !== null &&

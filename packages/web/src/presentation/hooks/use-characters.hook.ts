@@ -5,7 +5,6 @@ import { activeSession, linkedCharacters, type Auth } from "./use-auth.hook";
 import { type JumpBridges, useJumpBridges } from "./use-jump-bridges.hook";
 import { useOnline } from "./use-online.hook";
 import { type LocationInputs, usePlayerLocation } from "./use-player-location.hook";
-import { useShownCharacter } from "./use-shown-character.hook";
 
 /** What is known of an added character, from its CharacterWatch. */
 export interface WatchedCharacter {
@@ -13,9 +12,20 @@ export interface WatchedCharacter {
   readonly jumpBridges: JumpBridges;
 }
 
+/** `unknown` also when it cannot be told whether the character is in the game. */
+export type CharacterStatus = "located" | "locating" | "offline" | "unknown";
+
+export interface CharacterState {
+  readonly id: number;
+  readonly name: string;
+  readonly status: CharacterStatus;
+  /** Where it is, when `located`. */
+  readonly systemId: number | null;
+}
+
 /**
- * The browser's characters (ADR 0034): the one that logged in (*main*), then those added to it. The
- * map, the feed and the alerts are for `everyone` at once, or for the one that is shown.
+ * The browser's characters (ADR 0034): the one that logged in (*main*), then those added to it. All
+ * of them are watched all the time, for the map and the alerts.
  */
 export function useCharacters(auth: Auth, locationInputs: Omit<LocationInputs, "characterId">) {
   const session = activeSession(auth.state);
@@ -35,12 +45,7 @@ export function useCharacters(auth: Auth, locationInputs: Omit<LocationInputs, "
           ],
     [session, linked],
   );
-  const [shownId, show] = useShownCharacter(characters.map(({ id }) => id));
-  const everyone = characters.length > 1 && shownId === null;
-  const shown = useMemo(
-    () => (everyone ? characters : characters.filter(({ id }) => id === (shownId ?? mainId))),
-    [everyone, characters, shownId, mainId],
-  );
+  const several = characters.length > 1;
 
   // The main character's is always read: it also tells that the session has ended.
   const main = usePlayerLocation({
@@ -60,37 +65,59 @@ export function useCharacters(auth: Auth, locationInputs: Omit<LocationInputs, "
   const { online, refresh: refreshOnline } = useOnline(
     characters.filter(({ loginRequired }) => !loginRequired).map(({ id }) => id),
     {
-      // Only then does it matter who is away: a character at rest must not raise alerts.
-      watch: everyone && !auth.loggingOut,
+      // A character at rest must not raise alerts. With one there is nobody to tell apart.
+      watch: several && !auth.loggingOut,
       whileHidden: Boolean(locationInputs.background ?? locationInputs.ownWindow),
     },
   );
 
-  // Who is shown, with where it is as far as known.
-  const located = shown.map((character) => {
+  // Where each is. ESI also tells the last system of who is not in the game, so with several only who
+  // is known to be in the game has a place.
+  const located = characters.map((character) => {
     const state = character.id === mainId ? main : watched.get(character.id)?.location;
     const at = state?.location;
     const seen = online.get(character.id);
-    // A move in the Local log after the answer: the character has logged in since.
-    const away =
-      everyone &&
-      seen?.online === false &&
-      !(at?.status === "located" && at.source === "local" && at.observedAt > seen.askedAt);
-    return { ...character, state, at, away };
+    // A move in the Local log after the question: the character has logged in since.
+    const moved =
+      seen !== undefined &&
+      at?.status === "located" &&
+      at.source === "local" &&
+      at.observedAt > seen.confirmedAt;
+    const inGame = !several || moved ? true : (seen?.confirmed ?? null);
+    const asking = seen === undefined && !character.loginRequired;
+    const status: CharacterStatus =
+      inGame === false
+        ? "offline"
+        : at?.status === "located" && inGame
+          ? "located"
+          : (at?.status === "located" && asking) || state?.pending
+            ? "locating"
+            : "unknown";
+    return { ...character, state, at, status };
   });
-  // The key keeps the list the same until someone moves.
-  const pilotsKey = JSON.stringify(
-    located.flatMap(({ id, name, at, away }) =>
-      at?.status === "located" && !away ? [{ characterId: id, name, systemId: at.systemId }] : [],
-    ),
+  // The key keeps the lists the same until something changes.
+  const statesKey = JSON.stringify(
+    located.map(({ id, name, status, at }) => ({
+      id,
+      name,
+      status,
+      systemId: at?.status === "located" && status === "located" ? at.systemId : null,
+    })),
   );
-  const pilots = useMemo(() => JSON.parse(pilotsKey) as Pilot[], [pilotsKey]);
+  const states = useMemo(() => JSON.parse(statesKey) as CharacterState[], [statesKey]);
+  const pilots = useMemo(
+    () =>
+      states.flatMap(({ id, name, systemId }): Pilot[] =>
+        systemId === null ? [] : [{ characterId: id, name, systemId }],
+      ),
+    [states],
+  );
 
-  // The Ansiblex of who is shown; those only some can use are apart.
+  // Everyone's Ansiblex; those only some can use are apart.
   const jumpBridges = useMemo(
     () =>
       shareJumpBridges(
-        shown.map(({ id, name, loginRequired }) => {
+        characters.map(({ id, name, loginRequired }) => {
           const known = id === mainId ? mainJumpBridges : watched.get(id)?.jumpBridges;
           // Without a login nothing is known of the character's.
           return {
@@ -99,12 +126,7 @@ export function useCharacters(auth: Auth, locationInputs: Omit<LocationInputs, "
           };
         }),
       ),
-    [shown, mainId, mainJumpBridges, watched],
-  );
-  // Whom the system menu's commands can go to, those shown first.
-  const targets = useMemo(
-    () => [...shown, ...characters.filter((character) => !shown.includes(character))],
-    [shown, characters],
+    [characters, mainId, mainJumpBridges, watched],
   );
 
   // Whom ESI can be asked about now: not whose Local log is read, nor who has to log in first.
@@ -117,19 +139,21 @@ export function useCharacters(auth: Auth, locationInputs: Omit<LocationInputs, "
   );
 
   return {
-    several: characters.length > 1,
-    everyone,
-    shownId,
-    show,
+    several,
+    /** Everyone, main first: also whom the system menu's commands can go to. */
+    characters: states,
     main,
-    /** Where the one shown is; undefined while everyone is, or it is not known. */
-    player: everyone ? undefined : located[0]?.at,
-    /** Those shown whose place is known, unless they are not in the game. */
+    /** Where each is; without those whose place is not known. */
+    places: new Map(
+      located.flatMap(({ id, at, status }) =>
+        at !== undefined && status === "located" ? [[id, at] as const] : [],
+      ),
+    ),
+    /** Those whose place is known. */
     pilots,
     /** Nobody is located yet, but someone may be in a moment. */
-    pending: pilots.length === 0 && located.some(({ state }) => state?.pending ?? false),
+    pending: pilots.length === 0 && located.some(({ status }) => status === "locating"),
     jumpBridges,
-    targets,
     online,
     refreshOnline,
     /** Asks for the places again; undefined when there is nobody to ask about. */
@@ -137,7 +161,7 @@ export function useCharacters(auth: Auth, locationInputs: Omit<LocationInputs, "
       askable.length === 0
         ? undefined
         : () => {
-            if (everyone) refreshOnline();
+            if (several) refreshOnline();
             for (const { state } of askable) state?.refresh();
           },
     /** Why an added character needs a new login. */
@@ -155,10 +179,10 @@ export function useCharacters(auth: Auth, locationInputs: Omit<LocationInputs, "
       ? []
       : located
           .filter(({ id, loginRequired }) => id !== mainId && !loginRequired)
-          .map(({ id, away }) => ({
+          .map(({ id, status }) => ({
             characterId: id,
             // Without a log folder only ESI could tell of someone who is away: not asked for.
-            inputs: away && locationInputs.folder === null ? null : locationInputs,
+            inputs: status === "offline" && locationInputs.folder === null ? null : locationInputs,
           })),
     onWatched,
   };

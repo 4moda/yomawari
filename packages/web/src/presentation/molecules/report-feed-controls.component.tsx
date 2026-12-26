@@ -8,14 +8,38 @@ interface ReportFeedControlsProps {
   onChange: (filter: FeedFilter) => void;
   /** Without a known location there are no jumps to filter or sort by. */
   located: boolean;
+  /** Whose jumps can be chosen; with fewer than two there is no choice. */
+  characters?: readonly { readonly id: number; readonly name: string }[] | undefined;
 }
 
 /** The feed's sort and filters. */
-export function ReportFeedControls({ filter, onChange, located }: ReportFeedControlsProps) {
+export function ReportFeedControls({
+  filter,
+  onChange,
+  located,
+  characters = [],
+}: ReportFeedControlsProps) {
   const { t } = useTranslation();
 
   return (
     <div className={styles.controls}>
+      {characters.length > 1 && (
+        <Select
+          aria-label={t("feed.character.label")}
+          value={filter.characterId ?? ""}
+          onChange={(event) => {
+            const { value } = event.target;
+            onChange({ ...filter, characterId: value === "" ? null : Number(value) });
+          }}
+        >
+          <option value="">{t("feed.character.all")}</option>
+          {characters.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </Select>
+      )}
       <Select
         aria-label={t("feed.sort.label")}
         value={located ? filter.sort : "newest"}

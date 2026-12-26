@@ -1,4 +1,5 @@
 import { Locate, LocateFixed, Maximize, Minus, Plus, RefreshCw, RotateCcw } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ButtonGroup } from "../atoms/button-group.component";
 import { IconButton } from "../atoms/icon-button.component";
@@ -13,6 +14,8 @@ interface MapControlsProps {
   readonly following?: boolean | undefined;
   /** Without it there is nobody to follow, and no button. */
   readonly onFollowingChange?: ((following: boolean) => void) | undefined;
+  /** In place of the toggle, while there are several characters: a `FollowPicker`. */
+  readonly followPicker?: ReactNode;
   /** Asks for the character's location now, instead of at the next poll. */
   readonly onRefreshLocation?: (() => void) | undefined;
 }
@@ -28,6 +31,7 @@ export function MapControls({
   onShowAll,
   following = false,
   onFollowingChange,
+  followPicker,
   onRefreshLocation,
 }: MapControlsProps) {
   const { t } = useTranslation();
@@ -48,9 +52,11 @@ export function MapControls({
           </IconButton>
         ))}
       </ButtonGroup>
-      {(onFollowingChange !== undefined || onRefreshLocation !== undefined) && (
+      {followPicker}
+      {((followPicker === undefined && onFollowingChange !== undefined) ||
+        onRefreshLocation !== undefined) && (
         <ButtonGroup label={t("location.label")}>
-          {onFollowingChange !== undefined && (
+          {followPicker === undefined && onFollowingChange !== undefined && (
             // The name stays the same: `aria-pressed` says whether it is on.
             <IconButton
               label={t("location.follow")}
