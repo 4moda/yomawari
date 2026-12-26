@@ -1,13 +1,17 @@
 import { log } from "../../utils/logger";
+import { randomUUID } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { z } from "zod";
 import {
   MAX_FEED_HISTORY_FILES,
   UnreadableFeedGeneration,
-  type StagedFeedFiles,
+  type FeedGenerations,
 } from "../../application/activity/feed-publication.port";
 import { CloudFeedStateRepository } from "./cloud-feed-state.repository";
-import { HISTORY_KILLS } from "../../application/activity/killmail-files.port";
+import {
+  HISTORY_KILLS,
+  type LatestKillmails,
+} from "../../application/activity/killmail-files.port";
 import type { S3FeedPublicationRepository } from "./s3-feed-publication.repository";
 import { decodeFanoutNotification, systemHistorySchema } from "./killmail-notification.client";
 
@@ -19,7 +23,7 @@ const manifest = z.strictObject({
 });
 
 /** Pins only this generation's changes. Older history is read from S3 one system at a time. */
-export class FeedGenerationRepository implements StagedFeedFiles {
+export class FeedGenerationRepository implements FeedGenerations<CloudFeedStateRepository> {
   private loaded:
     | { id: string; state: CloudFeedStateRepository; history: number[]; notifications: string[] }
     | undefined;
@@ -27,11 +31,18 @@ export class FeedGenerationRepository implements StagedFeedFiles {
   constructor(private readonly objects: S3FeedPublicationRepository) {}
 
   async stage(
-    id: string,
     state: CloudFeedStateRepository,
-    history: number[],
-    notifications: string[],
-  ): Promise<void> {
+    {
+      history,
+      latest,
+      notifications,
+    }: {
+      history: readonly number[];
+      latest: LatestKillmails | null;
+      notifications: readonly string[];
+    },
+  ): Promise<string> {
+    const id = randomUUID();
     const body = manifest.parse({
       v: 1,
       state: Buffer.from(state.snapshot()).toString("base64"),
@@ -45,6 +56,9 @@ export class FeedGenerationRepository implements StagedFeedFiles {
     if (bytes.byteLength > 24 * 1024 * 1024)
       throw new Error("Feed generation exceeds its bounded size.");
     await this.objects.stage(id, { kind: "checkpoint" }, gzipSync(bytes));
+    if (latest !== null)
+      await this.objects.stage(id, { kind: "latest" }, gzipSync(JSON.stringify(latest)));
+    return id;
   }
 
   async restore(id: string): Promise<CloudFeedStateRepository> {
@@ -71,6 +85,11 @@ export class FeedGenerationRepository implements StagedFeedFiles {
     this.loaded = undefined;
     state.clearHistory();
     return state;
+  }
+
+  /** Open pages ignore kills numbered below the published file, so numbering goes on from there. */
+  async newState(): Promise<CloudFeedStateRepository> {
+    return new CloudFeedStateRepository(await this.objects.readPublishedCursor());
   }
 
   verifyCheckpoint(id: string) {

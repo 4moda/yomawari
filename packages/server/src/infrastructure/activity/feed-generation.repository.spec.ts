@@ -11,14 +11,14 @@ it("pins the reader state at staging and restores it into an independent reader"
   const generations = new FeedGenerationRepository(files);
   const state = new CloudFeedStateRepository();
   state.markSequenceAsked(12345);
-  await generations.stage("one", state, [], []);
+  const id = await generations.stage(state, { history: [], latest: null, notifications: [] });
   state.markSequenceAsked(99999);
   const bytes = stage.mock.calls[0]?.[2];
   if (!bytes) throw new Error("Missing staged checkpoint");
   vi.spyOn(files, "readCheckpoint").mockResolvedValue(bytes);
-  const restored = await generations.takeState("one");
+  const restored = await generations.takeState(id);
   expect(restored.sequenceAskedMs()).toBe(12345);
-  await expect(generations.publishHistory("one", 0)).rejects.toThrow(UnreadableFeedGeneration);
+  await expect(generations.publishHistory(id, 0)).rejects.toThrow(UnreadableFeedGeneration);
 });
 
 it("merges by publication time, caps by occurrence and drops unused names", () => {
