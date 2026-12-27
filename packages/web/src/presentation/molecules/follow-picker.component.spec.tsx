@@ -35,7 +35,11 @@ describe("FollowPicker", () => {
 
   it("says whom the map follows, and stops", () => {
     const onFollow = show(1);
-    fireEvent.click(screen.getByRole("button", { name: "Following Main" }));
+    const button = screen.getByRole("button", { name: "Following Main" });
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    // The icon stays, with the face on it.
+    expect(button.querySelector("svg.lucide-locate-fixed")).not.toBeNull();
+    fireEvent.click(button);
     expect(screen.getByRole("button", { name: "Main" }).getAttribute("aria-current")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Stop following" }));
     expect(onFollow).toHaveBeenCalledExactlyOnceWith(null);
