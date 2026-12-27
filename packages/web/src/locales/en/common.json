@@ -250,6 +250,7 @@
     "destination": "Set destination",
     "waypoint": "Add waypoint",
     "information": "Show info (in game)",
+    "all": "All characters",
     "copyName": "Copy name",
     "zkillboard": "zKillboard",
     "dotlan": "Dotlan",

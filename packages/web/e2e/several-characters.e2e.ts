@@ -79,6 +79,38 @@ async function mockCharacters(page: Page) {
   return asked;
 }
 
+test("one pick sends a destination to everyone in the game (server mocked)", async ({ page }) => {
+  await mockCharacters(page);
+  const sent: { id: number; body: unknown }[] = [];
+  await page.route("**/api/v1/characters/*/waypoints", (route) => {
+    const request = route.request();
+    sent.push({ id: idOf(request.url()), body: request.postDataJSON() as unknown });
+    return route.fulfill({ status: 202, json: { status: "sent" } });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("pilot-marker")).toHaveCount(3);
+  await page.getByRole("button", { name: "Search systems" }).click();
+  await page.getByLabel("Find a system").fill("Perimeter");
+  await page.getByRole("button", { name: /^Perimeter/ }).click();
+  await mapAtRest(page);
+  await page.getByRole("heading", { level: 2, name: /^Perimeter/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: /Set destination/ }).click();
+  await expect(page.getByRole("menuitem", { name: /Resting Pilot/ })).toContainText("offline");
+  await expect(page.getByRole("menu").last()).toHaveScreenshot(
+    "several-characters-destination.png",
+  );
+  expect(sent).toEqual([]);
+
+  await page.getByRole("menuitem", { name: "All characters" }).click();
+  for (const name of ["Some Pilot", "Scout Pilot", "Hauler Pilot"]) {
+    await expect(page.getByText(`${name}: destination set to Perimeter.`)).toBeVisible();
+  }
+  const body = { systemId: 30000144, mode: "destination" };
+  expect(sent.sort((a, b) => a.id - b.id)).toEqual(
+    [MAIN, SCOUT, HAULER].map((id) => ({ id, body })),
+  );
+});
+
 /** Until a glide of the map has ended: its zoom stays the same, so that cannot tell. */
 async function mapAtRest(page: Page) {
   const layer = page.getByRole("img", { name: "Universe map" }).locator("g").first();

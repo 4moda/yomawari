@@ -38,8 +38,8 @@ function ignoreKeyRepeat(event: KeyboardEvent) {
 
 /**
  * The menu of a solar system (ADR 0019). A destination or waypoint is sent only by picking a
- * character from its submenu, even when there is just one; the information window, which changes
- * nothing, only when there are several.
+ * character from its submenu, even when there is just one, or all of them at once; the information
+ * window, which changes nothing, only when there are several.
  */
 export function SystemMenu({ system, actions, onOpenChange, children }: SystemMenuProps) {
   const { t } = useTranslation();
@@ -53,6 +53,7 @@ export function SystemMenu({ system, actions, onOpenChange, children }: SystemMe
   const [first] = characters;
   const only = characters.length === 1 ? first : undefined;
   const chosenFor = only === undefined ? [...WAYPOINTS, INFORMATION] : WAYPOINTS;
+  const reachable = characters.filter(({ online }) => online !== false);
   const offline = (character: MenuCharacter) =>
     character.online === false && (
       <Text as="span" tone="muted">
@@ -114,6 +115,19 @@ export function SystemMenu({ system, actions, onOpenChange, children }: SystemMe
                         className={`${styles.menu ?? ""} ${narrow ? (styles.inline ?? "") : ""}`}
                         collisionPadding={8}
                       >
+                        {only === undefined && command !== "information" && (
+                          <ContextMenu.Item
+                            asChild
+                            disabled={reachable.length === 0}
+                            onSelect={() => {
+                              for (const character of reachable) {
+                                actions.send(command, character, system);
+                              }
+                            }}
+                          >
+                            <MenuItem>{t("menu.all")}</MenuItem>
+                          </ContextMenu.Item>
+                        )}
                         {characters.map((character) => (
                           <ContextMenu.Item
                             key={character.id}
