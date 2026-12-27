@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { MenuCharacter, SystemMenuActions } from "../hooks/use-game-client.hook";
 import { I18nProvider } from "../providers/i18n.provider";
@@ -106,6 +106,37 @@ describe("SystemMenu", () => {
     openSubmenu(/Show info/);
     fireEvent.click(item(/Scout/));
     expect(actions.send).toHaveBeenCalledExactlyOnceWith("information", scout, system);
+  });
+
+  it("sends a destination or waypoint to everyone who is not offline by one pick", () => {
+    const scout: MenuCharacter = { id: 90000002, name: "Scout", online: null };
+    const resting: MenuCharacter = { id: 90000003, name: "Resting", online: false };
+    const actions = open([pilot, scout, resting]);
+    openSubmenu(/Set destination/);
+    fireEvent.click(item(/All characters/));
+    expect(actions.send.mock.calls).toEqual([
+      ["destination", pilot, system],
+      ["destination", scout, system],
+    ]);
+
+    fireEvent.contextMenu(screen.getByText("trigger"));
+    openSubmenu(/Show info/);
+    expect(screen.queryByRole("menuitem", { name: /All characters/ })).toBeNull();
+  });
+
+  it("cannot pick everyone when all are offline, and has no such item for one character", () => {
+    const actions = open([
+      { ...pilot, online: false },
+      { id: 90000002, name: "Scout", online: false },
+    ]);
+    openSubmenu(/Add waypoint/);
+    fireEvent.click(item(/All characters/));
+    expect(actions.send).not.toHaveBeenCalled();
+
+    cleanup();
+    open([pilot]);
+    openSubmenu(/Add waypoint/);
+    expect(screen.queryByRole("menuitem", { name: /All characters/ })).toBeNull();
   });
 
   it("dims an offline character, who cannot be picked", () => {

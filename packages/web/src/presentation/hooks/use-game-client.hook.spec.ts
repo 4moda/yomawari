@@ -128,6 +128,24 @@ describe("useGameClient", () => {
     expect(result.current.notices).toEqual([]);
   });
 
+  it("tells what came of it for each character it was sent to", async () => {
+    const api = fakeApi();
+    const second = { id: 90000002, name: "Second Pilot" };
+    api.setWaypoint.mockResolvedValueOnce({ kind: "error", code: "unauthorized" });
+    const { result } = renderClient(api, [pilot, second]);
+    act(() => {
+      for (const character of result.current.menu.characters) {
+        result.current.menu.send("waypoint", character, jita);
+      }
+    });
+    await waitFor(() => {
+      expect(result.current.notices).toMatchObject([
+        { characterName: "Test Pilot", outcome: "loggedOut" },
+        { characterName: "Second Pilot", outcome: "done" },
+      ]);
+    });
+  });
+
   it("says when the name was copied, or could not be", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { clipboard: { writeText } });
