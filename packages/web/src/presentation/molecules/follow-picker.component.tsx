@@ -1,4 +1,4 @@
-import { Locate, LocateOff } from "lucide-react";
+import { Locate, LocateFixed, LocateOff } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ButtonGroup } from "../atoms/button-group.component";
@@ -63,6 +63,7 @@ export function FollowPicker({ characters, followedId, onFollow }: FollowPickerP
           ref={button}
           label={label}
           title={label}
+          aria-pressed={followed !== undefined}
           aria-expanded={open}
           onClick={() => {
             setOpen(!open);
@@ -71,10 +72,13 @@ export function FollowPicker({ characters, followedId, onFollow }: FollowPickerP
           {followed === undefined ? (
             <Locate size={18} aria-hidden="true" />
           ) : (
-            <span className={styles.followed}>
-              {/* By character: a failed picture must not hide the next one's. */}
-              <CharacterPortrait key={followed.id} characterId={followed.id} size={24} />
-            </span>
+            <>
+              <LocateFixed size={18} aria-hidden="true" />
+              <span className={styles.followed}>
+                {/* By character: a failed picture must not hide the next one's. */}
+                <CharacterPortrait key={followed.id} characterId={followed.id} size={16} />
+              </span>
+            </>
           )}
         </IconButton>
       </ButtonGroup>

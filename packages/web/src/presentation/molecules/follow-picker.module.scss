@@ -2,11 +2,13 @@
   position: relative;
 }
 
-// A ring in the colour of a pressed button: the map follows this one.
+// Whom the map follows, small on the corner of the button: the icon still says what the button does.
 .followed {
-  display: block;
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
   border-radius: 50%;
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-surface);
 
   > * {
     display: block;
