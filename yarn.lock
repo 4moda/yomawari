@@ -67,6 +67,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@aws-crypto/sha256-js@npm:^6.0.1":
+  version: 6.0.1
+  resolution: "@aws-crypto/sha256-js@npm:6.0.1"
+  dependencies:
+    "@aws-crypto/util": "npm:^6.0.1"
+    "@aws-sdk/types": "npm:~3.413.0"
+    tslib: "npm:~2.6.2"
+  checksum: 10c0/b1497873eacbd13ad8ad324e774cddcb935d0dd6cc3ec65d139883c6e9ae18974210f3ab6373413b54407fae6bbbff78091b3cd667ab1bc1b368cbafc61f4522
+  languageName: node
+  linkType: hard
+
 "@aws-crypto/supports-web-crypto@npm:^5.2.0":
   version: 5.2.0
   resolution: "@aws-crypto/supports-web-crypto@npm:5.2.0"
@@ -84,6 +95,17 @@ __metadata:
     "@smithy/util-utf8": "npm:^2.0.0"
     tslib: "npm:^2.6.2"
   checksum: 10c0/0362d4c197b1fd64b423966945130207d1fe23e1bb2878a18e361f7743c8d339dad3f8729895a29aa34fff6a86c65f281cf5167c4bf253f21627ae80b6dd2951
+  languageName: node
+  linkType: hard
+
+"@aws-crypto/util@npm:^6.0.1":
+  version: 6.0.1
+  resolution: "@aws-crypto/util@npm:6.0.1"
+  dependencies:
+    "@aws-sdk/types": "npm:~3.413.0"
+    "@smithy/util-utf8": "npm:^4.5.2"
+    tslib: "npm:~2.6.2"
+  checksum: 10c0/6e1df4efff09fcdd243059e7279d34a9b8b230748adafed59238c80620a5cb73ed50a4535479155286653b3f61fc800e7252400fff97f22405d14335c2a6a1ba
   languageName: node
   linkType: hard
 
@@ -858,6 +880,16 @@ __metadata:
     "@smithy/types": "npm:^4.21.0"
     tslib: "npm:^2.6.2"
   checksum: 10c0/7a4aa35430c90ac8b947a05f8e2df1d1b05c62684719d01c9d594863f4eaacb09426c0c7559bc46b28f509587c64535fe909764120f58cf05e687aebc97ad032
+  languageName: node
+  linkType: hard
+
+"@aws-sdk/types@npm:~3.413.0":
+  version: 3.413.0
+  resolution: "@aws-sdk/types@npm:3.413.0"
+  dependencies:
+    "@smithy/types": "npm:^2.3.1"
+    tslib: "npm:^2.5.0"
+  checksum: 10c0/d72a18b0dbbe991bec0648bc8d807a79adfbae2c6d0bde16fde45abe84174e45edd515fbcd56043aae25eae39ef2dc7f6731122cfe2696d712e7c38efbcee781
   languageName: node
   linkType: hard
 
@@ -3500,6 +3532,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@smithy/types@npm:^2.3.1":
+  version: 2.12.0
+  resolution: "@smithy/types@npm:2.12.0"
+  dependencies:
+    tslib: "npm:^2.6.2"
+  checksum: 10c0/3530ba5b4f4e52a4028679f73e133af928cf6ea22a16d29669b8c67ea540ed46ab15dc6d391598fbdfd476884cdc57881c480168e2dbe7c5bb007f5afad01531
+  languageName: node
+  linkType: hard
+
 "@smithy/types@npm:^4.13.1, @smithy/types@npm:^4.14.1, @smithy/types@npm:^4.17.2, @smithy/types@npm:^4.20.0, @smithy/types@npm:^4.21.0":
   version: 4.21.0
   resolution: "@smithy/types@npm:4.21.0"
@@ -3619,7 +3660,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@smithy/util-utf8@npm:^4.2.2":
+"@smithy/util-utf8@npm:^4.2.2, @smithy/util-utf8@npm:^4.5.2":
   version: 4.5.2
   resolution: "@smithy/util-utf8@npm:4.5.2"
   dependencies:
@@ -4875,7 +4916,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@yomawari/server@workspace:packages/server"
   dependencies:
-    "@aws-crypto/sha256-js": "npm:^5.2.0"
+    "@aws-crypto/sha256-js": "npm:^6.0.1"
     "@aws-sdk/client-apigatewaymanagementapi": "npm:^3.1197.0"
     "@aws-sdk/client-dynamodb": "npm:^3.1197.0"
     "@aws-sdk/client-kms": "npm:^3.1197.0"
@@ -11247,10 +11288,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tslib@npm:^2.0.0, tslib@npm:^2.0.1, tslib@npm:^2.1.0, tslib@npm:^2.2.0, tslib@npm:^2.6.0, tslib@npm:^2.6.2, tslib@npm:^2.8.1":
+"tslib@npm:^2.0.0, tslib@npm:^2.0.1, tslib@npm:^2.1.0, tslib@npm:^2.2.0, tslib@npm:^2.5.0, tslib@npm:^2.6.0, tslib@npm:^2.6.2, tslib@npm:^2.8.1":
   version: 2.9.1
   resolution: "tslib@npm:2.9.1"
   checksum: 10c0/8ff46e7a4d19fa62c23483c89cf5ccc3906e742ef6e6d60bd3826b686143b300b4f6f04161cc1cf31a6b11fe70e1058ae4d4e4a108b5c68326d469684736a83c
+  languageName: node
+  linkType: hard
+
+"tslib@npm:~2.6.2":
+  version: 2.6.3
+  resolution: "tslib@npm:2.6.3"
+  checksum: 10c0/2598aef53d9dbe711af75522464b2104724d6467b26a60f2bdac8297d2b5f1f6b86a71f61717384aa8fd897240467aaa7bcc36a0700a0faf751293d1331db39a
   languageName: node
   linkType: hard
 
